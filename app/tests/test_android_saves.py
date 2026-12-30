@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import launcher_src
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 REPO = Path(__file__).resolve().parents[2]
 WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
@@ -42,7 +43,7 @@ HARNESS = '''#define _XOPEN_SOURCE 700
 #define LOGQ(g, ...) LOG(__VA_ARGS__)
 #define LOG_ON(g) 1
 #define MAX_MOUNT 512
-#include "swap_tree.h"
+#include "base/swap_tree.h"
 %s
 int main(int argc, char **argv) {
     (void)argc;
@@ -653,7 +654,7 @@ public class Pick {
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
             (d / 'recover.c').write_text(HARNESS % swap_code())
-            subprocess.run(['cc', '-std=gnu11', '-w', '-I', str(REPO / 'runtime/base'), '-o', str(d / 'recover'), str(d / 'recover.c')], check=True, capture_output=True, text=True)
+            subprocess.run(['cc', '-std=gnu11', '-w', *INCLUDES, '-I', str(REPO / 'runtime/base'), '-o', str(d / 'recover'), str(d / 'recover.c')], check=True, capture_output=True, text=True)
             refused = {'pend1_gone', 'foreign', 'foreign_dir', 'group_short', 'group_duplicate', 'group_foreign', 'group_missing', 'group_link', 'group_nested_link', 'group_conflict'}
             refused.update({'slots_missing', 'slots_occupied', 'slots_link', 'slots_restore', 'slots_trailing', 'slots_nul', 'slots_padding', 'slots_short', 'slots_space'})
             for name, make in scenarios(d).items():

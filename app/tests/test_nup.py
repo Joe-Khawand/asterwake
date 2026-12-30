@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+sys.path[:0] = [str(Path(__file__).resolve().parent)]   # other folders' tests import this one
 import launcher_src
 
 REPO = Path(__file__).resolve().parents[2]
@@ -236,9 +237,9 @@ class RawOnly(Fixture):
     raw_only = True
 
     def test_no_zstd_module_needed(self):   # a raw-only file reads with no zstd module at all; a zstd file then names the missing module
-        code = ('import sys; sys.modules["compression.zstd"] = None; sys.modules["backports"] = None; sys.path.insert(0, sys.argv[1]); import romfs, nup\n'
+        code = ('import sys; sys.modules["compression.zstd"] = None; sys.modules["backports"] = None; sys.path.insert(0, sys.argv[1]); import prepare, romfs, nup\n'
                 'p = romfs.Path(sys.argv[2] + ":update/458752/romfs"); print(sum(len(f.read_bytes()) for f in p.rglob("*") if f.is_file()))\n')
-        r = subprocess.run([sys.executable, '-I', '-c', code, str(REPO / 'prepare'), str(self.nup)], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, '-I', '-c', code, str(REPO), str(self.nup)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(int(r.stdout), sum(f.stat().st_size for f in (self.dump / f'updates/{VER}/romfs').rglob('*') if f.is_file()))
         n = nup.open_nup(self.nup)

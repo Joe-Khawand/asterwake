@@ -7,7 +7,9 @@ import sys
 import tempfile
 import unittest
 
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'prepare/tests')]
 from test_split_generic import ss, zip_nvn2
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 VK = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
 
@@ -43,7 +45,7 @@ class ComputeLookup(unittest.TestCase):
             src = Path(tmp) / 'lookup.c'
             src.write_text(source())
             subprocess.run(['cc', '-std=gnu11', '-pthread', '-ffunction-sections', '-Wl,-dead_strip',
-                            '-I', VK, src, VK / 'vka_shlib.c', '-o', 'lookup'], cwd=tmp, check=True)
+                            *INCLUDES, '-I', VK, src, VK / 'vka_shlib.c', '-o', 'lookup'], cwd=tmp, check=True)
             subprocess.run(['./lookup'], cwd=tmp, check=True)
 
 

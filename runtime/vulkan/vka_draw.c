@@ -19,7 +19,7 @@
 #include "base/plat.h"
 #include "base/plat_load.h"
 #include "vka_gml.h"
-#include "tests/memory_profile/game_profile.h"
+#include "game_profile.h"
 #include "vka_memu_abi.h"
 #include "vka_prepass.h"
 #include "vka_deaddraw.h"

@@ -80,7 +80,7 @@ public final class LogDigest {
         return -1;
     }
 
-    // ---------------------------------------------------------------- redaction and normalisation (as scripts/log_digest.py)
+    // ---------------------------------------------------------------- redaction and normalisation (as tools/log_digest.py)
 
     private static final String HEX = "[0-9a-fA-F]";
     static final Pattern KEY_LINE = Pattern.compile("(?i)key\\w*[\\s=:\"'\\[\\],]*" + HEX + "{32,}", FLAGS);
@@ -479,7 +479,7 @@ public final class LogDigest {
             if (hit.size() > 12) o.append("  +").append(hit.size() - 12).append(" more rules\n");
         }
         if (droppedKeys > 0) o.append("(").append(droppedKeys).append(" key-like line(s) left out)\n");
-        o.append("(the launcher's short digest of the log's last ").append(TAIL_BYTES >> 20).append(" MB; python3 scripts/log_digest.py on the log gives the whole digest)\n");
+        o.append("(the launcher's short digest of the log's last ").append(TAIL_BYTES >> 20).append(" MB; python3 tools/log_digest.py on the log gives the whole digest)\n");
         return o.toString();
     }
 

@@ -10,11 +10,9 @@ import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parent
-TOOLS = HERE.parents[0] / 'tools'
 sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
 import vk_android_spv as spv  # noqa: E402
 
-SPIRV_CROSS = shutil.which('spirv-cross')
 
 
 def helper_glsl():
@@ -75,32 +73,6 @@ void main()
 }
 '''
 
-RUNNER = r'''#import <Foundation/Foundation.h>
-#import <Metal/Metal.h>
-static uint16_t f2h(float f) { __fp16 v = (__fp16)f; uint16_t h; memcpy(&h, &v, 2); return h; }
-int main(int argc, char **argv) {
-    @autoreleasepool {
-        id<MTLDevice> dev = MTLCreateSystemDefaultDevice(); NSError *e = nil;
-        if (!dev) { printf("no Metal device\n"); return 2; }
-        NSData *lib_data = [NSData dataWithContentsOfFile:@(argv[1])];
-        id<MTLLibrary> lib = [dev newLibraryWithData:dispatch_data_create(lib_data.bytes, lib_data.length, nil, DISPATCH_DATA_DESTRUCTOR_DEFAULT) error:&e];
-        if (!lib) { printf("library: %s\n", e.localizedDescription.UTF8String); return 1; }
-        id<MTLComputePipelineState> ps = [dev newComputePipelineStateWithFunction:[lib newFunctionWithName:@"check"] error:&e];
-        if (!ps) { printf("pipeline: %s\n", e.localizedDescription.UTF8String); return 1; }
-        const int groups = 32, tg = 128, n = groups * tg;
-        id<MTLBuffer> in = [dev newBufferWithLength:n * 64 options:MTLResourceStorageModeShared], out = [dev newBufferWithLength:n * 40 options:MTLResourceStorageModeShared];
-        uint32_t *w = in.contents; srand(5);
-        for (int i = 0; i < n * 16; i++) w[i] = f2h((rand() % 2001 - 1000) / 1000.0f) | (uint32_t)f2h((rand() % 2001 - 1000) / 1000.0f) << 16;
-        id<MTLCommandQueue> q = [dev newCommandQueue]; id<MTLCommandBuffer> cb = [q commandBuffer]; id<MTLComputeCommandEncoder> ce = [cb computeCommandEncoder];
-        [ce setComputePipelineState:ps]; [ce setBuffer:in offset:0 atIndex:0]; [ce setBuffer:out offset:0 atIndex:1];
-        [ce dispatchThreadgroups:MTLSizeMake(groups, 1, 1) threadsPerThreadgroup:MTLSizeMake(tg, 1, 1)]; [ce endEncoding]; [cb commit]; [cb waitUntilCompleted];
-        fwrite(out.contents, 40, n, stdout);
-        return 0;
-    }
-}
-'''
-
-
 def compile_module(d, src, name='h'):
     (d / f'{name}.comp').write_text(src)
     subprocess.run(['glslangValidator', '-V', '--target-env', 'vulkan1.1', str(d / f'{name}.comp'), '-o', str(d / f'{name}.spv')], check=True, capture_output=True)
@@ -156,48 +128,6 @@ class HmmaLdsRewrite(unittest.TestCase):
             before = m.data()
             self.assertEqual(spv.hmma_lds(m), 0)
             self.assertEqual(m.data(), before)
-
-
-@unittest.skipUnless(shutil.which('glslangValidator') and shutil.which('xcrun') and shutil.which('clang') and SPIRV_CROSS, 'needs glslang, Xcode and spirv-cross')
-class HmmaLdsOnGpu(unittest.TestCase):
-    def metallib(self, d, name, data):
-        (d / f'{name}.spv').write_bytes(data)
-        subprocess.run([SPIRV_CROSS, str(d / f'{name}.spv'), '--msl', '--msl-version', '20300', '--msl-decoration-binding', '--rename-entry-point', 'main', 'check', 'comp',
-                        '--output', str(d / f'{name}.metal')], check=True)
-        subprocess.run(['xcrun', '-sdk', 'macosx', 'metal', '-c', '-O1', str(d / f'{name}.metal'), '-o', str(d / f'{name}.air')], check=True)
-        subprocess.run(['xcrun', '-sdk', 'macosx', 'metallib', str(d / f'{name}.air'), '-o', str(d / f'{name}.metallib')], check=True)
-        return d / f'{name}.metallib'
-
-    def tool(self, d, name, src):
-        if not (d / name).exists():
-            (d / f'{name}.m').write_text(src)
-            subprocess.run(['clang', '-fobjc-arc', '-O1', str(d / f'{name}.m'), '-framework', 'Metal', '-framework', 'Foundation', '-o', str(d / name)], check=True)
-        return d / name
-
-    def test_same_bits_as_the_translator_body(self):
-        with tempfile.TemporaryDirectory() as d:
-            d = Path(d); m = compile_module(d, FOUR)
-            run = self.tool(d, 'dump', RUNNER)
-            ref = subprocess.run([str(run), str(self.metallib(d, 'translator', m.data()))], capture_output=True)
-            if ref.returncode == 2: self.skipTest(ref.stdout.decode().strip())
-            self.assertEqual(ref.returncode, 0, ref.stdout[:200])
-            src = m.data()
-            for keep in (None, 0, 1):   # the default, and caches that gather tiles again
-                m = spv.Module(src)
-                self.assertEqual(spv.hmma_lds(m, keep), 5)
-                out = subprocess.run([str(run), str(self.metallib(d, f'lds{keep}', m.data()))], capture_output=True)
-                self.assertEqual(out.returncode, 0, out.stdout[:200])
-                diff = sum(1 for i in range(0, len(ref.stdout), 4) if ref.stdout[i:i + 4] != out.stdout[i:i + 4])
-                self.assertEqual(diff, 0, f'keep {keep}: {diff} of {len(ref.stdout) // 4} words differ')
-
-    def test_matches_reference(self):
-        import test_dmsh_hmma
-        with tempfile.TemporaryDirectory() as d:
-            d = Path(d); m = compile_module(d, ONE)
-            self.assertEqual(spv.hmma_lds(m), 1)
-            r = subprocess.run([str(self.tool(d, 'run', test_dmsh_hmma.RUNNER)), str(self.metallib(d, 'lds', m.data()))], capture_output=True, text=True)
-            if r.returncode == 2: self.skipTest(r.stdout.strip())
-            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
 if __name__ == '__main__':

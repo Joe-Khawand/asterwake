@@ -55,7 +55,7 @@ def npdm(flags):
 @unittest.skipUnless(sys.platform == 'darwin', 'the desktop library is built for macOS')
 class Module(unittest.TestCase):
     @classmethod
-    def setUpClass(cls): subprocess.run(['make', '-s', '-C', str(REPO / 'prepare'), 'libnxarm32.dylib'], check=True)
+    def setUpClass(cls): subprocess.run(['make', '-s', '-C', str(REPO / 'prepare/rewrite'), 'libnxarm32.dylib'], check=True)
 
     def setUp(self):
         t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup); self.tmp = Path(t.name)

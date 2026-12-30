@@ -11,7 +11,6 @@ import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parent
-TOOLS = HERE.parents[0] / 'tools'
 sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
 import vk_android_spv as spv  # noqa: E402
 

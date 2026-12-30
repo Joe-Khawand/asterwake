@@ -21,11 +21,13 @@
 # Output: <name>.patched.bin (key page and patch area appended after the image at PATCH_OFF; when that would start beyond 112 MB the patch area sits before the base, see FAR; a text longer than a B reaches adds a second one after the image, see TWO), <name>.fixups.tsv (layout and key page index header), <name>.gates.tsv, <name>.sites.tsv, <name>.cuts.tsv, <name>.obs.tsv, <name>.changed.tsv (the text words whose instructions no longer run as the file has them)
 import struct, re, sys, os, glob, shlex, types, importlib.util, multiprocessing, signal
 from itertools import combinations
+from pathlib import Path
 import capstone
 if capstone.cs_version()[0] != 5:   # the rewriter uses Capstone 5's names (CS_ARCH_ARM64, ARM64_OP_*), which Capstone 6 renamed: see "Capstone API version" in docs/reference/rewriter.md
     sys.exit(f'[RED] Capstone {capstone.__version__} is unsupported; the rewriter requires Capstone 5.x. Run: {shlex.join([sys.executable, "-m", "pip", "install", "capstone>=5,<6"])}')
 from capstone import *
 from capstone.arm64 import ARM64_OP_IMM, ARM64_OP_MEM, ARM64_OP_REG
+sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
 import nso, nso_asm, version_gates
 from nso_asm import *   # the instruction encoders (B, ADRP, LDRX, ...), shared with the per-build patch files
 
@@ -193,7 +195,7 @@ if BUILD_ID not in PATCHES['CUTS']:
     known, rows, own = [], [], set()
     try:
         if profile and not SHARED_ONLY:
-            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../games', profile, 'game.tsv'), encoding='utf-8') as f: rows = f.read().splitlines()
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../titles', profile, 'game.tsv'), encoding='utf-8') as f: rows = f.read().splitlines()
     except OSError: pass
     for row in rows:
         c = [x.strip() for x in row.split('\t')]
@@ -221,7 +223,7 @@ if NAME == 'main' and BUILD_ID not in PATCHES['FRAME_STEP']:
 OPTIONS_ONLY = SHARED_ONLY and TARGET == 'android' and NAME == 'main' and BUILD_ID in version_gates.OPTIONS
 if OPTIONS_ONLY:
     import runpy
-    STATE_STUBS = runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../games', version_gates.OPTIONS[BUILD_ID], 'patches.py'))['OPTIONS'][BUILD_ID]
+    STATE_STUBS = runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../titles', version_gates.OPTIONS[BUILD_ID], 'patches.py'))['OPTIONS'][BUILD_ID]
 else: STATE_STUBS = FS_MATCH[0]['stub'] if FS_MATCH else PATCHES['FRAME_STEP'].get(BUILD_ID) if NAME == 'main' else None
 # Ordinary matched stubs do not declare a frame step. Keep their FPS dependency
 # separate: finding the engine interval alone does not prove every consumer scales.
@@ -340,7 +342,7 @@ def profile_rows(key):
     if SHARED_ONLY: return []
     prof = os.path.basename(os.environ.get('DM_GAME', '').rstrip('/'))
     try:
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../games', prof, 'game.tsv'), encoding='utf-8') as f:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../titles', prof, 'game.tsv'), encoding='utf-8') as f:
             return [c[1:] for c in ([x.strip() for x in r.split('\t')] for r in f.read().splitlines()) if c[0] == key] if prof else []
     except OSError: return []
 if NAME == 'main':

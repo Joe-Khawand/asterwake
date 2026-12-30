@@ -1,6 +1,7 @@
 """Host checks for the production Android AVC configuration and access-unit splitter."""
 from pathlib import Path
 import subprocess,sys,tempfile,unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 SRC='runtime/media/movie_avc_android.c'
 prelude=r'''
 #include <stdint.h>
@@ -13,7 +14,7 @@ prelude=r'''
 #define QMAX 16
 typedef struct mavc mavc;
 typedef void AMediaCodec;
-#include "av_android.h"
+#include "media/av_android.h"
 void mavc_avcc(mavc *,const uint8_t *,size_t);
 static int fails, checks;
 #define TEST(cond) do { checks++; if (!(cond)) { if (fails < 12) fprintf(stderr,"failed line %d: %s\n",__LINE__,#cond); fails++; } } while (0)
@@ -90,7 +91,7 @@ def run(root):
     with tempfile.TemporaryDirectory() as tmp:
         p=Path(tmp)/'test.c';p.write_text(prelude+struct+core+unit+test)
         exe=p.with_suffix('')
-        subprocess.run(['clang','-std=c11','-O2','-Wall','-Wextra','-Werror','-I',str(root/'runtime'),str(p),'-o',str(exe)],check=True)
+        subprocess.run(['clang','-std=c11','-O2','-Wall','-Wextra','-Werror',*INCLUDES, '-I',str(root/'runtime'),str(p),'-o',str(exe)],check=True)
         return subprocess.run([str(exe)]).returncode
 class TestAndroidAvc(unittest.TestCase):
     def test_decoder_config(self):

@@ -25,7 +25,7 @@ export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
 rustup target add aarch64-linux-android
 zsh platform/android/ondevice/build.sh "${WORK:?Set WORK to a disposable build directory}" all
 (cd app && gradle -PnxGames="$GAME" -PnxPackStage="$WORK/stage" apk)
-adb install -r android/app/out/nxnative-android.apk
+adb install -r app/out/nxnative-android.apk
 ```
 
 Reuse the stage for launcher edits. Rebuild it when its native tools change. For screen tests only, use `-PnxPackEngine=fake` in place of the stage argument. The simulated packer cannot prepare a playable game.
@@ -34,13 +34,13 @@ Use the test app `dev.nxnative.android` and a copy of a save. Start with the [gr
 
 ## Build the Linux host
 
-Use Docker on x86-64 or ARM64. The build uses the image named by `NX_CROSS_IMAGE` or builds the default image on first use. Supply SDL3 in `linux/sysroot` or let the build fetch and compile it.
+Use Docker on x86-64 or ARM64. The build uses the image named by `NX_CROSS_IMAGE` or builds the default image on first use. Supply SDL3 in `platform/linux/sysroot` or let the build fetch and compile it.
 
 ```sh
 sh platform/linux/build.sh "$GAME"
 ```
 
-On the ARM64 Linux target with SDL3 and a Vulkan driver, run the executable from `linux/build/$GAME`.
+On the ARM64 Linux target with SDL3 and a Vulkan driver, run the executable from `platform/linux/build/$GAME`.
 
 ```sh
 ./nxhost_040074A01BF12000 --vk-selftest

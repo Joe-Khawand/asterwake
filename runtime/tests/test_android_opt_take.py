@@ -1,7 +1,7 @@
 """The background optimizer takes the waiting pipeline that draws the most first (vka_pso.c opt_take), the oldest among equals, and keeps the list's tail right."""
 import pathlib, re, subprocess, tempfile, unittest
 
-SRC = Path(__file__).resolve().parents[2] / 'runtime/vulkan/vka_pso.c'
+SRC = pathlib.Path(__file__).resolve().parents[2] / 'runtime/vulkan/vka_pso.c'
 MAIN = r'''
 #include <assert.h>
 #include <stdint.h>

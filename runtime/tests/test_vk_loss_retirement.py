@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 ROOT = Path(__file__).resolve().parents[2]
 VK = ROOT / 'runtime/vulkan'
@@ -135,7 +136,7 @@ int main(int argc, char **argv) {
             c.write_text(source)
             for mode in (0, 2):
                 subprocess.run(['cc', f'-DDM_GAME_RENDER_COND={mode}', '-std=gnu11', '-fsanitize=address,undefined', '-pthread',
-                                '-I', str(ROOT / 'third_party/vulkan-headers/include'), '-I', str(ROOT / 'runtime/vulkan'), str(c),
+                                *INCLUDES, '-I', str(ROOT / 'third_party/vulkan-headers/include'), '-I', str(ROOT / 'runtime/vulkan'), str(c),
                                 '-o', str(binary), '-lm'], check=True)
                 subprocess.run([str(binary)], check=True)
                 subprocess.run([str(binary), "hot"], check=True)

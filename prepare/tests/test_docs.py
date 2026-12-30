@@ -8,6 +8,7 @@ import unittest
 from urllib.parse import unquote
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'tools')]
 import docs_symptoms   # noqa: E402
 import docs_patches   # noqa: E402
 

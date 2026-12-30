@@ -165,12 +165,11 @@ EXTRA_KEYS = tuple(k.lower() for k in EXTRA_TABLES)
 def variant_cuts():
     """The words the games' native aspect variants change (patches.py VARIANT_CUTS), for loader.c variant_apply: (["{build, variant, first word, words}"], ["{offset, old, new}"])"""
     import runpy
-    tools, rows, words = str(Path(__file__).resolve().parents[1]), [], []
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
+    rows, words = [], []
     for g in all_games():
         if not g.get('variant', ''): continue
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
-        try: cuts = runpy.run_path(str(g.dir / 'patches.py')).get('VARIANT_CUTS', {})
-        finally: sys.path.remove(tools)
+        cuts = runpy.run_path(str(g.dir / 'patches.py')).get('VARIANT_CUTS', {})
         for variant, builds in sorted(cuts.items()):
             for build, cs in sorted(builds.items()):
                 first = len(words)

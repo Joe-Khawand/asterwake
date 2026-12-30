@@ -3,14 +3,13 @@ sceneOf (checked against a Python reading of the same game.tsv rows), and that t
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
-import sys as _sys
-from pathlib import Path as _Path
+from pathlib import Path
 import launcher_src
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parents[2] / 'app/tests')]; import prepare  # noqa: E702 (its folders)
 import javatext  # noqa: E402
-from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
@@ -60,7 +59,7 @@ class Wiring(unittest.TestCase):
         self.assertTrue(all(p.split('|')[3] == 'arg' for p in s.split(';')), s)
         self.assertEqual(s.split(';')[1].split('|')[4], '-render_resolution_scale_console=0.75 -render_resolution_scale_handheld=0.75', 'the scale in both of the engine\'s settings')
         self.assertEqual(s.split(';')[3].split('|')[2:], ['-', 'arg', '-no_render_dynres_enabled'], "a bool setting: the engine's -no_<name>")
-        import sys; sys.path.insert(0, str(REPO / 'titles')); import game
+        import sys; sys.path.insert(0, str(REPO)); import prepare, game
         self.assertEqual([(n, a) for n, _, a, _ in game.scene_args(game.load('0400E88025B1A000'))], [tuple(p.split('|')[0::4]) for p in s.split(';')], "game.py's reading and build.gradle's agree")
         g = GRADLE.read_text(encoding='utf-8')
         self.assertIn("tsvRows(game, 'scene_arg')", g); self.assertIn("it.replace('{s}', c[2].trim())", g)

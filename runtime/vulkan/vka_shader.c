@@ -9,7 +9,7 @@
 #include "vka_memu_spv.h"
 #include "gpu/nvn_mtl.h"
 #include "versions.h"
-#include "tests/memory_profile/game_profile.h"
+#include "game_profile.h"
 #include "vka_spvpatch.h"
 #include "vka_layerreq.h"
 #include "vka_cachefile.h"

@@ -29,10 +29,10 @@
 #include "vka_lowram.h"
 #include "guest/mem_pretend.h"
 #include "vka_spvpatch.h"
-#include "tests/memory_profile/game_profile.h"
+#include "game_profile.h"
 #include "vka_texown.h"
 #include "vka_wbfollow.h"
-#include "nvn/nvn_tex.h"
+#include "gpu/nvn_tex.h"
 
 __attribute__((weak)) int dm_codec_is_video_mem(const void *mem, uint64_t size, uint32_t *stride) { (void)mem; (void)size; (void)stride; return 0; }
 __attribute__((weak)) uint64_t dm_codec_video_gen(const void *mem) { (void)mem; return 0; }

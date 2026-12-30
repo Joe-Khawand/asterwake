@@ -1,7 +1,7 @@
 """Thread placement on Android (vka_worker.c aff_check): the replay thread on the fastest cores although they are parked at times, and the threads of Switch core 0 first."""
 import pathlib, shutil, subprocess, tempfile, unittest
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 STUBS = r'''
 #include <assert.h>
 #include <stdlib.h>

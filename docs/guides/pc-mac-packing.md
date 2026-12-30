@@ -8,7 +8,7 @@ the game's **pack**. A computer does this much faster than the phone: a Mac prep
 
 Get this repository from [GitHub](https://github.com/Link-248/asterwake) (clone it, or download it). The packer is in its `scripts` folder:
 
-- **Windows:** `scripts\bananative.bat`. New and not yet tested on a real PC — please report how it goes.
+- **Windows:** `prepare\pack\bananative.bat`. New and not yet tested on a real PC — please report how it goes.
 - **Mac:** `prepare/pack/bananative.command`. Tested.
 
 ## 2. First start
@@ -30,7 +30,7 @@ The same from the command line:
 
 ```sh
 prepare/pack/bananative.command pack /path/to/Switch2/DonkeyKongBananza     # Mac
-scripts\bananative.bat pack D:\Switch2\DonkeyKongBananza               # Windows
+prepare\pack\bananative.bat pack D:\Switch2\DonkeyKongBananza               # Windows
 ```
 
 The window prepares the original game. If your dump folder or [paired NUP](../../platform/android/NUP.md#choosing-an-edition)
@@ -124,5 +124,5 @@ uses the same folder the next time. If the archive has several applications, it 
 ## If it fails
 
 - The window's log and its tool check say what is missing. `prepare/pack/bananative.command check` (or
-  `scripts\bananative.bat check`) checks the tools again.
+  `prepare\pack\bananative.bat check`) checks the tools again.
 - Open an issue as described in [Troubleshooting](troubleshooting.md), with the packer's log.

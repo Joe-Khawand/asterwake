@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 DM = Path(__file__).resolve().parents[2]
 VK = DM / 'runtime/vulkan'
@@ -402,7 +403,7 @@ int main(void) {
             fixture.write_text(source)
             exe = fixture.with_suffix('')
             subprocess.run(['cc', '-std=gnu11', '-Werror', '-fsanitize=address,undefined',
-                            '-I', VK, '-I', DM / 'third_party/vulkan-headers/include',
+                            *INCLUDES, '-I', VK, '-I', DM / 'third_party/vulkan-headers/include',
                             '-I', DM / 'runtime/nvn', '-I', DM / 'runtime/gpu',
                             fixture, DM / 'runtime/nvn/nvn_capture.c', '-o', exe], check=True)
             subprocess.run([exe], check=True)

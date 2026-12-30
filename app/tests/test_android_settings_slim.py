@@ -1,13 +1,12 @@
 """The launcher's global Settings page keeps the truly global rows and the input rows at top level and folds the defaults every game inherits into one closed
 "Defaults for all games" group; each input row also has a per-game twin that resolves game value, else the main screen's, else the built-in one.
 Source checks (the look and the pad focus are checked on the phone)."""
+from pathlib import Path
 import re
 import unittest
-import sys as _sys
-from pathlib import Path as _Path
+from pathlib import Path
+import javatext
 import launcher_src
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'app/tests'))
-import javatext  # noqa: E402
 
 SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
 

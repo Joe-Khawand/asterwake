@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 NVN = Path(__file__).resolve().parents[2] / 'runtime/nvn'
 PROGRAM = r"""
@@ -132,7 +133,7 @@ class DebugMarkers(unittest.TestCase):
             c, exe = Path(d) / "markers.c", Path(d) / "markers"
             c.write_text(PROGRAM.replace("%s", part))
             subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined",
-                            "-I", NVN, "-I", Path(__file__).resolve().parents[2] / 'runtime/gpu', c, "-o", exe], check=True)
+                            *INCLUDES, "-I", NVN, "-I", Path(__file__).resolve().parents[2] / 'runtime/gpu', c, "-o", exe], check=True)
             subprocess.run([exe], check=True)
 
 

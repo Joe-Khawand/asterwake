@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -85,7 +86,7 @@ class Placeholder(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             c, exe = Path(tmp) / 'placeholder.c', Path(tmp) / 'placeholder'
             c.write_text(pre + fn + post)
-            build = subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-I', str(ROOT), str(c), '-o', str(exe)], capture_output=True, text=True)
+            build = subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', *INCLUDES, '-I', str(ROOT), str(c), '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             result = subprocess.run([str(exe)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)

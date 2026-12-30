@@ -10,8 +10,11 @@ import unittest
 import launcher_src
 
 from app.tests import test_nsp as fx
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'prepare/tests')]
+sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
 from encrypted_nsp_fixture import Fixture, aes, xts_header
 import nup_meta
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 
 def entries(archive):
@@ -216,7 +219,7 @@ class Formats(fx.Base):
             java_home = Path(subprocess.check_output(['/usr/libexec/java_home'], text=True).strip()) if sys.platform == 'darwin' else Path(shutil.which('javac')).resolve().parents[1]
             platform = 'darwin' if sys.platform == 'darwin' else 'linux'
             lib = root / ('libnximport_zstd.dylib' if platform == 'darwin' else 'libnximport_zstd.so')
-            subprocess.run(['cc', '-O2', '-fPIC', '-shared', '-I' + str(java_home / 'include'), '-I' + str(java_home / 'include' / platform),
+            subprocess.run(['cc', '-O2', '-fPIC', '-shared', *INCLUDES, '-I' + str(java_home / 'include'), '-I' + str(java_home / 'include' / platform),
                             '-I' + str(fx.REPO / 'third_party/zstd-zbic/lib'), str(launcher_src.APP / 'main/cpp/nsp_zstd.c'),
                             str(fx.REPO / 'third_party/zstd/zstddeclib.c'), '-o', str(lib)], check=True)
 

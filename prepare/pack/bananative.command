@@ -11,15 +11,15 @@
 #   prepare/pack/bananative.command python [...]          the environment's Python, set up as for the packer
 # Environment: BANANATIVE_ENV names the environment to use (the prefix of a conda environment made from platform/android/environment.yml).
 set -e
-REPO=$(cd "$(dirname "$0")/.." && pwd)
+REPO=$(cd "$(dirname "$0")/../.." && pwd)
 CONF="$REPO/.bananative-env"
-YML="$REPO/android/environment.yml"
+YML="$REPO/platform/android/environment.yml"
 
 say() { printf '%s\n' "$*" >&2; }
 die() { say "[RED] $*"; exit 1; }
 
 usable() {   # an environment whose Python runs and whose tools pass bananative_env.py's check
-	[ -n "$1" ] && [ -x "$1/bin/python" ] && "$1/bin/python" "$REPO/scripts/bananative_env.py" --quiet >/dev/null 2>&1
+	[ -n "$1" ] && [ -x "$1/bin/python" ] && "$1/bin/python" "$REPO/prepare/pack/bananative_env.py" --quiet >/dev/null 2>&1
 }
 
 remember() { printf '%s\n' "$1" > "$CONF"; }
@@ -62,7 +62,7 @@ setup() {   # make the environment in <folder>/bananative/env (asked when no fol
 	mm=$(get_micromamba "$base")
 	say "making the environment $base/env from platform/android/environment.yml (a few minutes)"
 	MAMBA_ROOT_PREFIX="$base/mamba" PIP_CACHE_DIR="$base/mamba/pip" "$mm" create -y -p "$base/env" -f "$YML" || die "micromamba create failed"
-	usable "$base/env" || { "$base/env/bin/python" "$REPO/scripts/bananative_env.py"; die "the new environment's tools do not all work (above)"; }
+	usable "$base/env" || { "$base/env/bin/python" "$REPO/prepare/pack/bananative_env.py"; die "the new environment's tools do not all work (above)"; }
 	remember "$base/env"; say "ready: $base/env"
 	ENV_DIR="$base/env"
 }
@@ -75,7 +75,7 @@ if ENV_DIR=$(find_env); then
 else
 	old=$(cat "$CONF" 2>/dev/null || true)
 	if [ -n "$old" ] && [ -x "$old/bin/python" ]; then
-		say "the environment $old lacks a tool:"; "$old/bin/python" "$REPO/scripts/bananative_env.py" || true
+		say "the environment $old lacks a tool:"; "$old/bin/python" "$REPO/prepare/pack/bananative_env.py" || true
 	fi
 	case $old in
 	*/bananative/env) say "remaking it (its packages are cached)"; setup "$(dirname "$(dirname "$old")")" ;;   # one this script made
@@ -87,9 +87,9 @@ PY="$ENV_DIR/bin/python"
 PATH="$ENV_DIR/bin:$PATH"; export PATH
 [ -d "$ENV_DIR/lib/dotnet" ] && { DOTNET_ROOT="$ENV_DIR/lib/dotnet"; export DOTNET_ROOT; }
 case $cmd in
-	gui) exec "$PY" "$REPO/scripts/pack_gui.py" "$@" ;;
-	pack) exec "$PY" "$REPO/scripts/pack_android.py" "$@" ;;
-	check) exec "$PY" "$REPO/scripts/bananative_env.py" ;;
+	gui) exec "$PY" "$REPO/prepare/pack/pack_gui.py" "$@" ;;
+	pack) exec "$PY" "$REPO/prepare/pack/pack_android.py" "$@" ;;
+	check) exec "$PY" "$REPO/prepare/pack/bananative_env.py" ;;
 	python) exec "$PY" "$@" ;;
 	*) die "unknown command $cmd (gui, pack, check, setup, python)" ;;
 esac

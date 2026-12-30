@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 
 VKA = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
@@ -75,7 +76,7 @@ int main(void) {
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "copy"
             subprocess.run(["cc", "-std=gnu11", "-fsanitize=address,undefined", "-Werror",
-                            "-I", str(VKA), "-x", "c", "-", "-o", exe], input=code, text=True, check=True)
+                            *INCLUDES, "-I", str(VKA), "-x", "c", "-", "-o", exe], input=code, text=True, check=True)
             subprocess.run([exe], check=True, timeout=10)
 
     def test_overlapping_guest_copy(self):

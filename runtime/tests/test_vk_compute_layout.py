@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 DM = Path(__file__).resolve().parents[2]
 VK = DM / 'runtime/vulkan'
@@ -258,7 +259,7 @@ int main(int argc, char **argv) {
             path = Path(temp, 'import.c')
             path.write_text(source)
             exe = Path(temp, 'import')
-            subprocess.run(['clang', '-std=gnu11', '-Werror', '-I', str(DM / 'third_party/vulkan-headers/include'), '-I', str(VK), '-o', str(exe),
+            subprocess.run(['clang', '-std=gnu11', '-Werror', *INCLUDES, '-I', str(DM / 'third_party/vulkan-headers/include'), '-I', str(VK), '-o', str(exe),
                             str(path), '-pthread'], check=True)
             cases = [(0, 0, 0, mode) for mode in range(4)]
             cases += [(104, 0, 0, 0), (0, 1, 0, 0), (0, errno.ENOSPC, 0, 0), (104, 0, 104, 0)]
@@ -353,7 +354,7 @@ int main(int argc, char **argv) {
             path = Path(temp, 'layout.c')
             path.write_text(source)
             exe = Path(temp, 'layout')
-            subprocess.run(['clang', '-std=gnu11', '-Werror', '-I', str(DM / 'third_party/vulkan-headers/include'),
+            subprocess.run(['clang', '-std=gnu11', '-Werror', *INCLUDES, '-I', str(DM / 'third_party/vulkan-headers/include'),
                             '-I', str(VK), '-o', str(exe), str(path), '-pthread'], check=True)
             identities = [subprocess.check_output([exe, *args]) for args in
                           [('0', '0', '64'), ('1', '0', '64'), ('1', '1', '64'), ('1', '1', '32')]]

@@ -6,9 +6,9 @@ import unittest
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'app/tests'))
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'tools')]
 import advanced_switches as A
-import sys as _sys
-from pathlib import Path as _Path
+from pathlib import Path
 import javatext  # noqa: E402
 
 ENV = {'DM_A': ('switch', 'meaning'), 'DM_B': ('diagnostic', 'meaning'), 'DM_P': ('path', 'meaning')}

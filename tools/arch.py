@@ -4,8 +4,8 @@
   arch.py --update        write known_links.txt again; refuses to add links (--allow-new adds them)
   arch.py --json FILE     also write every link between modules, for the map
   arch.py --only launcher one program only (runtime, prepare, launcher)
-The modules and what each may use are in modules.toml. The game process needs the Android NDK (ANDROID_NDK_HOME, or the newest one of the Android SDK)."""
-import argparse, ast, collections, fnmatch, json, os, re, subprocess, sys, tempfile, tomllib
+A module is a folder below runtime/, prepare/ or the launcher's package; modules.toml says what each may use. The game process needs the Android NDK (ANDROID_NDK_HOME, or the newest one of the Android SDK)."""
+import argparse, ast, collections, json, os, re, subprocess, sys, tempfile, tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -13,15 +13,6 @@ KNOWN = HERE / 'known_links.txt'
 JAVA_LEX = re.compile(r'//[^\n]*|/\*.*?\*/|"""(?:\\.|[^\\])*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])+\'', re.S)
 JAVA_PACKAGE = 'java/dev/nxnative/android'
 BORROWED = {'vk_android_build': (('BORROWED', 'dmsh_build'), ('KEY_FNS', 'shader_split'))}   # tuple of function names in the file, the file they are cut from
-
-
-def module_of(path, modules):
-    """The module of a source path (no ending), or None. A pattern with a slash is matched against the whole path"""
-    name = path.rsplit('/', 1)[-1]
-    for module, rule in modules.items():
-        for pattern in rule['files']:
-            if fnmatch.fnmatchcase(path, '*' + pattern) if '/' in pattern else fnmatch.fnmatchcase(name, pattern): return module
-    return None
 
 
 def runtime_links(root):
@@ -35,7 +26,8 @@ def runtime_links(root):
             for line in subprocess.check_output([android_objects.tool('llvm-nm'), obj], text=True).splitlines():
                 *_, kind, symbol = line.split()
                 if kind == 'U': needs[source].add(symbol)
-                elif kind in 'TDBRV': defined.setdefault(symbol, source)
+                elif kind in 'TDBR': defined[symbol] = source
+                elif kind == 'V': defined.setdefault(symbol, source)   # a stand-in for tests that leave the real one out
     links = collections.defaultdict(set)
     for source, symbols in needs.items():
         for symbol in symbols:
@@ -45,10 +37,7 @@ def runtime_links(root):
 
 def prepare_links(root):
     """{file: path}, {(from, to): {name}} over the preparation tools: imports, and functions cut out of another tool's text"""
-    files = {}
-    for folder in ('scripts', 'prepare', 'prepare/shaders', 'titles', 'prepare'):
-        for path in sorted((root / folder).glob('**/*.py' if folder == 'prepare' else '*.py')):
-            files[path.stem] = path
+    files = {p.stem: p for p in sorted((root / 'prepare').glob('*/*.py')) if p.parent.name != 'tests'}
     links = collections.defaultdict(set)
     for name, path in files.items():
         tree = ast.parse(path.read_text(), str(path))
@@ -77,18 +66,19 @@ def launcher_links(root):
     return files, links
 
 
+def module_folder(program, path):
+    """The folder that says a file's module: runtime/<module>/..., prepare/<module>/..., .../dev/nxnative/android/<module>/..."""
+    return path.parts[path.parts.index('android', 4) + 1] if program == 'launcher' else 'vulkan' if path.parts[0] == 'platform' else path.parts[1]
+
+
 def measure(program, root, modules):
     files, links = {'runtime': runtime_links, 'prepare': prepare_links, 'launcher': launcher_links}[program](root)
-    place = {}
-    for name, path in files.items():
-        folder = Path(path).parent.name if program == 'launcher' else ''
-        place[name] = folder if folder in modules else module_of(name, modules)
-    lost = [n for n in place if not place[n]]
-    if program == 'prepare': place = {n: m for n, m in place.items() if m}   # the other scripts are tools for developers
-    elif lost: sys.exit(f'{program}: no module in modules.toml names {", ".join(sorted(lost))}')
+    named = {n: m for m, rule in modules.items() for n in rule.get('files', ())}
+    place = {name: named.get(name, module_folder(program, Path(path).relative_to(root) if Path(path).is_absolute() else Path(path))) for name, path in files.items()}
+    lost = sorted(n for n, m in place.items() if m not in modules)
+    if lost: sys.exit(f'{program}: in no module of modules.toml: {", ".join(lost)}')
     between = collections.defaultdict(set)   # (module, module): the things taken; the game process counts a symbol once, the others count each user
     for (a, b), names in links.items():
-        if a not in place or b not in place: continue
         if place[a] == place[b]: names = {n for n in names if n.startswith('text of ')}   # cut out of a neighbour's text: wrong inside a module too
         if names: between[place[a], place[b]] |= names if program == 'runtime' else {f'{a} {n}' for n in names}
     lines = collections.Counter()

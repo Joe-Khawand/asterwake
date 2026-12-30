@@ -28,8 +28,8 @@ class VersionExtras(unittest.TestCase):
         import pack_android as P
         gradle = (REPO / 'app/build.gradle').read_text(encoding='utf-8')
         tools = gradle[gradle.index('def toolsZip ='):gradle.index("archiveFileName = 'tools.zip'")]
-        self.assertIn("'prepare/*.py'", tools)
-        for name in ('sead_view.py', 'version_gates.py'):
+        self.assertIn("'prepare/**/*.py'", tools)
+        for name in ('rewrite/sead_view.py', 'rewrite/version_gates.py'):
             self.assertTrue((TOOLS / name).is_file(), name)
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / 'main'
@@ -45,7 +45,7 @@ class VersionExtras(unittest.TestCase):
         import version_gates
         number = {int(n): name for name, n in re.findall(r'\b(OBS_\w+) = (\d+)', (REPO / 'runtime/base/dm.h').read_text(encoding='utf-8'))}
         for gate in sorted({g[1] & 0xff for rows in version_gates.GATES.values() for g in rows} | {n for n, name in number.items() if name == 'OBS_SEAD_WIDE'}):
-            files = [f.name for f in (REPO / 'runtime').glob('*.c') if re.search(rf'gate_obs_set\({number[gate]}\b', f.read_text(encoding='utf-8'))]
+            files = [f.name for f in (REPO / 'runtime').glob('*/*.c') if re.search(rf'gate_obs_set\({number[gate]}\b', f.read_text(encoding='utf-8'))]
             with self.subTest(gate=number[gate]):
                 self.assertEqual(len(files), 1)
 
@@ -59,7 +59,7 @@ class VersionExtras(unittest.TestCase):
         struct.pack_into('<I', raw, 0x18, len(raw)); struct.pack_into('<6I', raw, 0x20, 0, 0x1000, 0x1000, 0x2000, 0x3000, 0x1000); struct.pack_into('<I', raw, 0x38, 0)
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / 'in').write_bytes(raw)
-            run = f'import sys, runpy; sys.path.insert(0, {str(TOOLS)!r}); import version_gates\nclass Any(dict):\n    def get(self, k, d=None): return {gates!r}\n' \
+            run = f'import sys, runpy; sys.path.insert(0, {str(REPO)!r}); import prepare, version_gates\nclass Any(dict):\n    def get(self, k, d=None): return {gates!r}\n' \
                   f'version_gates.GATES = Any(); sys.argv = ["patch_nso.py", "{tmp}/in", "{tmp}", "main", "--target", "android"]; runpy.run_path({str(TOOLS / 'rewrite/patch_nso.py')!r}, run_name="__main__")'
             r = subprocess.run([sys.executable, '-c', run], env=os.environ | {'DM_GAME': '', 'DM_REWRITE_J': '1', 'DM_SHARED_PATCHES_ONLY': shared}, capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

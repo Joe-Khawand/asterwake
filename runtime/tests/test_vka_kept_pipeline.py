@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 VK = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
 
@@ -35,7 +36,7 @@ class KeptPipeline(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / 'hit.c'
             f.write_text(source(queued))
-            subprocess.run(['cc', '-std=gnu11', '-pthread', '-O2', '-Wall', '-Werror', '-I', VK, str(f), '-o', 'hit'],
+            subprocess.run(['cc', '-std=gnu11', '-pthread', '-O2', '-Wall', '-Werror', *INCLUDES, '-I', VK, str(f), '-o', 'hit'],
                            cwd=tmp, check=True)
             for mode in modes:
                 with self.subTest(mode=mode):

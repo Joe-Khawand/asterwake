@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 HOST = Path(__file__).resolve().parents[1]
 
@@ -21,7 +22,7 @@ class Join(unittest.TestCase):
             'bool nxhost_input_key(', 'static void tabless(', 'int nxhost_ctrl_state(', 'void nxhost_ctrl_button('))
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / 'join'
-            subprocess.run(['cc', '-std=c11', '-I', HOST, '-x', 'c', '-', '-lm', '-pthread', '-o', exe],
+            subprocess.run(['cc', '-std=c11', *INCLUDES, '-I', HOST, '-x', 'c', '-', '-lm', '-pthread', '-o', exe],
                            input=STUBS + callbacks + CHECK, text=True, check=True)
             subprocess.run([exe], check=True)
 

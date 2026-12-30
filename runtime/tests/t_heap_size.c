@@ -15,7 +15,7 @@ static _Noreturn void heap_abort(void);
 #define mmap heap_mmap
 #define abort heap_abort
 #ifndef HLE_SVC_SOURCE
-#define HLE_SVC_SOURCE "../hle_svc.c"
+#define HLE_SVC_SOURCE "guest/hle_svc.c"
 #endif
 #include HLE_SVC_SOURCE
 #undef abort

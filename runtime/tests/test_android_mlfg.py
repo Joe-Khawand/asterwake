@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 VK = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
 FG = (VK / 'vka_fsr4_fg.c').read_text()
@@ -112,7 +113,7 @@ int main(void) {
 }
 ''')
             exe = Path(d) / 'arch'
-            subprocess.run(['cc', '-std=c11', '-I', VK.parents[1] / 'host/android',
+            subprocess.run(['cc', '-std=c11', *INCLUDES, '-I', VK,
                             source, '-o', exe], check=True)
             subprocess.run([exe], check=True)
 

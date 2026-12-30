@@ -1,7 +1,8 @@
 """vka_tex.c upload_mt and upload_: every level and layer of an array texture reaches the image with its own texels, in few copy regions (vka_uprun.h)."""
 import pathlib, subprocess, tempfile, unittest
+INCLUDES = [f'-I{pathlib.Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
-DM = Path(__file__).resolve().parents[2]
+DM = pathlib.Path(__file__).resolve().parents[2]
 TEX = (DM / 'runtime/vulkan/vka_tex.c').read_text()
 
 def function(start):
@@ -166,7 +167,7 @@ class LayerUpload(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             c, exe = pathlib.Path(d, "t.c"), pathlib.Path(d, "t")
             c.write_text(code)
-            subprocess.run(["clang", "-O1", "-g", "-w", "-fsanitize=address,undefined", f"-I{DM}/third_party/vulkan-headers/include", f"-I{DM}/gfx/vk_android", str(c), "-o", str(exe)], check=True)
+            subprocess.run(["clang", "-O1", "-g", "-w", "-fsanitize=address,undefined", *INCLUDES, f"-I{DM}/third_party/vulkan-headers/include", f"-I{DM}/runtime/vulkan", str(c), "-o", str(exe)], check=True)
             result = subprocess.run([str(exe)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("ok", result.stdout)

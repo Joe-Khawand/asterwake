@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
 from nso_asm import ADRP, ADDI, B, LDRX, MOVX, NOP, STRX
 import ue_malloc
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 RET = 0xd65f03c0
 STLRX = lambda rt, rn: 0xc89ffc00 | (rn << 5) | rt
@@ -66,7 +67,7 @@ class FindTest(unittest.TestCase):
             exe = Path(tmp) / 't_uemalloc'
             subprocess.run([sys.executable, dm / 'prepare/survey/game.py', 'header', '040074A01BF12000',
                             Path(tmp) / 'game_profile.h'], check=True)
-            subprocess.run(['clang', '-I' + tmp, dm / 'runtime/tests/t_uemalloc.c', '-o', exe], check=True)
+            subprocess.run(['clang', *INCLUDES, '-I' + tmp, dm / 'runtime/tests/t_uemalloc.c', '-o', exe], check=True)
             subprocess.run([exe], check=True)
 
     def test_found_in_place(self):

@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / 'runtime/vulkan/vka_spv_bcast.c'
@@ -65,7 +66,7 @@ class HalfBcast(unittest.TestCase):
         if not cc: raise unittest.SkipTest('no C compiler')
         cls.d = tempfile.TemporaryDirectory(); d = Path(cls.d.name)
         (d / 'm.c').write_text(MAIN)
-        r = subprocess.run([cc, '-std=c11', '-O1', '-Wall', '-Werror', '-I', str(REPO / 'runtime/vulkan'), str(SRC), str(d / 'm.c'), '-o', str(d / 'hb')], capture_output=True, text=True)
+        r = subprocess.run([cc, '-std=c11', '-O1', '-Wall', '-Werror', *INCLUDES, '-I', str(REPO / 'runtime/vulkan'), str(SRC), str(d / 'm.c'), '-o', str(d / 'hb')], capture_output=True, text=True)
         if r.returncode: raise AssertionError(r.stderr)
         cls.exe = d / 'hb'
 

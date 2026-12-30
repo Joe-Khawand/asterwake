@@ -8,6 +8,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 
 DM = Path(__file__).resolve().parents[2]
@@ -76,7 +77,7 @@ int main(void) {
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "formats"
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Werror", "-x", "c", "-",
+                "cc", "-std=c11", "-Wall", "-Werror", "-x", "c", "-", *INCLUDES,
                 "-I", str(DM / "third_party/vulkan-headers/include"),
                 "-I", str(DM / 'runtime/gpu'), "-I", str(VK), "-o", str(exe),
             ], input=harness, text=True, check=True)
@@ -120,7 +121,7 @@ int main(int n, char **v) {
                 files.append(Path(tmp) / f"{i}.spv")
                 subprocess.run(["spirv-as", "--target-env", "vulkan1.1", "-", "-o", str(files[-1])], input="\n".join(asm + ["OpReturn", "OpFunctionEnd", ""]), text=True, check=True)
                 subprocess.run(["spirv-val", "--target-env", "vulkan1.1", str(files[-1])], check=True)
-            subprocess.run(["cc", "-std=c11", "-O1", "-fsanitize=address", "-x", "c", "-", str(VK / "vka_spvpatch.c"), "-I", str(VK), "-o", str(exe)], input=main, text=True, check=True)
+            subprocess.run(["cc", "-std=c11", "-O1", "-fsanitize=address", "-x", "c", "-", str(VK / "vka_spvpatch.c"), *INCLUDES, "-I", str(VK), "-o", str(exe)], input=main, text=True, check=True)
             files += [Path(tmp) / "cut.spv", Path(tmp) / "empty.spv"]   # a module cut inside an instruction, and no module
             files[-2].write_bytes(files[0].read_bytes()[:-16]); files[-1].write_bytes(b"\0" * 8)
             found = subprocess.check_output([str(exe), *map(str, files)], text=True)

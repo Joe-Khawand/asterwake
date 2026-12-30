@@ -20,10 +20,12 @@ import zlib
 from prepare.tests.test_android_discovery import REPO, TITLE, module
 from app.tests.test_nsp import romfs as make_romfs
 from prepare.tests.test_split_generic import nvn2, ss, zstd
+sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
 import romfs
 import nso
 import split_romfs
 import split_source
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 APP = f'{TITLE:016X}'
 PAK = 're_chunk_000.pak'
@@ -145,7 +147,7 @@ class Source(unittest.TestCase):
     @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
     def test_native_reader(self):
         exe = self.first.parent / 'mount'
-        subprocess.run(['cc', '-I', REPO / 'runtime', Path(__file__).resolve().parent / 'split_mount.c', '-o', exe], check=True)
+        subprocess.run(['cc', *INCLUDES, '-I', REPO / 'runtime', Path(__file__).resolve().parent / 'split_mount.c', '-o', exe], check=True)
         for reverse in (False,True):
             self.archive(reverse=reverse)
             self.pack('--code-only')

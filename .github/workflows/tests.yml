@@ -124,10 +124,10 @@ jobs:
             return "$failed"
           }
           # Run two groups in parallel. Buffer one stream so each file's log stays together.
-          run_files runtime/vulkan/tests/test_*.py > "$RUNNER_TEMP/gfx.log" 2>&1 &
+          run_files runtime/tests/test_*.py runtime/vulkan/tests/test_*.py tools/test_*.py > "$RUNNER_TEMP/gfx.log" 2>&1 &
           gfx=$!
           failed=0
-          run_files prepare/tests/test_*.py || failed=1
+          run_files prepare/tests/test_*.py app/tests/test_*.py || failed=1
           wait "$gfx" || failed=1
           cat "$RUNNER_TEMP/gfx.log"
           exit "$failed"

@@ -11,7 +11,7 @@
 #define DM_RENDER_QUALITY {1, 2, 0, 1}
 #define DM_RENDER_DEFAULT_OUT "1920x1080"
 #ifndef HLE_RENDER_SOURCE   // a copy beside a stand-in hle.h runs the same code on a desktop without the host's platform layer
-#define HLE_RENDER_SOURCE "../hle_render.c"
+#define HLE_RENDER_SOURCE "services/hle_render.c"
 #endif
 #include HLE_RENDER_SOURCE
 #include "guest/rt_pool.h"

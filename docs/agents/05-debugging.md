@@ -83,8 +83,8 @@ The test app reads `env.txt` under `/sdcard/Android/data/dev.nxnative.android/fi
 Use the shared log or zip. Read the summary, then inspect the indicated lines and search the [symptom index](symptoms.md). Review attachments for private data.
 
 ```sh
-python3 scripts/log_digest.py run.log
-python3 scripts/log_digest.py --filter run.log
+python3 tools/log_digest.py run.log
+python3 tools/log_digest.py --filter run.log
 ```
 
 ## GPU time on the device

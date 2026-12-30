@@ -16,4 +16,4 @@ objects=$(mktemp -d); trap 'rm -rf "$objects"' EXIT
 [ "${1:-}" = quick ] && exit 0
 make -C runtime/tests GAME="$GAME" -j"$JOBS" run
 make -C runtime/vulkan/tests GAME="$GAME" -j"$JOBS" run
-"$PYTHON" -m unittest discover -s prepare/tests
+for tests in tools app/tests prepare/tests runtime/tests runtime/vulkan/tests; do "$PYTHON" -m unittest discover -s "$tests"; done

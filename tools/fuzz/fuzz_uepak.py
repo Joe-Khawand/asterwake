@@ -11,6 +11,7 @@ import zlib
 
 import fuzzlib
 import lz4.block
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
 import uepak
 
 HARNESS = 'uepak'

@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 import launcher_src
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -101,7 +102,7 @@ int main(int argc, char **argv) {
             work = Path(tmp)
             src, exe, outputs = work / 'capture.c', work / 'capture', work / 'outputs'
             src.write_text(source)
-            subprocess.run(['clang', '-Wall', '-Werror', '-I', HOST,
+            subprocess.run(['clang', '-Wall', '-Werror', *INCLUDES, '-I', HOST,
                             '-I', HOST / 'tests/memory_profile', src, '-o', exe], check=True)
             env = dict(os.environ)
             env.pop('DM_GLSLC_CAPTURE', None)

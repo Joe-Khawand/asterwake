@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 import launcher_src
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 VK = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
 REPO = Path(__file__).resolve().parents[2]
@@ -125,7 +126,7 @@ int main(void) {
 '''
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / 'prepare-limit'
-            subprocess.run(['clang', '-Werror', '-I', VK, '-x', 'c', '-', '-o', exe], input=fixture, text=True, check=True)
+            subprocess.run(['clang', '-Werror', *INCLUDES, '-I', VK, '-x', 'c', '-', '-o', exe], input=fixture, text=True, check=True)
             subprocess.run([exe], cwd=td, check=True, timeout=5)
 
     def test_parts_allocation_stop_keeps_the_last_partial_count(self):
@@ -263,7 +264,7 @@ int main(void) {
 '''
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / 'logged'
-            subprocess.run(['clang', '-Werror', '-I', VK, '-x', 'c', '-', '-o', exe], input=fixture, text=True, check=True)
+            subprocess.run(['clang', '-Werror', *INCLUDES, '-I', VK, '-x', 'c', '-', '-o', exe], input=fixture, text=True, check=True)
             subprocess.run([exe], cwd=td, check=True, timeout=5)
 
     def test_hold_end_with_a_build_in_flight(self):
@@ -363,7 +364,7 @@ int main(int argc, char **argv) {
 '''
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / 'hold'
-            subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wno-unused-function', '-Wno-unused-variable', '-fsanitize=address,undefined', '-I', VK, '-x', 'c', '-', '-pthread', '-o', exe],
+            subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wno-unused-function', '-Wno-unused-variable', '-fsanitize=address,undefined', *INCLUDES, '-I', VK, '-x', 'c', '-', '-pthread', '-o', exe],
                            input=fixture, text=True, check=True)
             for compile_ms in ('50', '900', 'forced', 'clean'):   # returns inside the bound (300 ms here), after it, or a second Skip
                 subprocess.run([exe, compile_ms], cwd=td, check=True)
@@ -558,7 +559,7 @@ int main(int argc, char **argv) {
 """
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / 'compute'
-            subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wno-unused-function', '-Wno-unused-variable', '-fsanitize=address,undefined', '-I', VK, '-x', 'c', '-', '-pthread', '-o', exe],
+            subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wno-unused-function', '-Wno-unused-variable', '-fsanitize=address,undefined', *INCLUDES, '-I', VK, '-x', 'c', '-', '-pthread', '-o', exe],
                            input=fixture, text=True, check=True)
             for mode in ('list', 'all', 'filtered', 'fail', 'mergefail', 'savefail', 'stop_save', 'stop', 'floor', 'resume', 'reuse', 'lowmem', 'interrupted', 'upgrade'):
                 subprocess.run([exe, mode, Path(td) / (mode + '.progress')], check=True)
@@ -667,7 +668,7 @@ int main(void) {
 '''
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / 'saved'
-            subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wno-unused-function', '-Wno-unused-variable', '-fsanitize=address,undefined', '-I', REPO / 'third_party/vulkan-headers/include', '-x', 'c', '-', '-o', exe],
+            subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wno-unused-function', '-Wno-unused-variable', '-fsanitize=address,undefined', *INCLUDES, '-I', REPO / 'third_party/vulkan-headers/include', '-x', 'c', '-', '-o', exe],
                            input=fixture, text=True, check=True)
             subprocess.run([exe], check=True)
 

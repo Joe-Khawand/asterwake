@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Writes docs/agents/game-patches.md, the index of game-specific code: per game, the rewriter's patches of its builds (CUTS, OBS, FRAME_STEP and STUBS sites, MATCH_CUTS and CAPABILITIES of its
-# titles/<id>/patches.py, with each patch's reason), the host's rows keyed by its build IDs (32-hex string literals in runtime and runtime), and each patch's binding (below); then the SDK
+# titles/<id>/patches.py, with each patch's reason), the host's rows keyed by its build IDs (32-hex string literals in runtime), and each patch's binding (below); then the SDK
 # cuts of prepare/rewrite/sdk_patches.py by sdk build and the games that ship it, the SDK-wide function-matched rules, translator rules keyed by a shader's code hash, and the profile keys that switch
 # host behaviour away from their default, with the games that set them. The gaps (patches bound tighter than they could be) are listed first: the work list. Frame-step sites are found by running each
 # FRAME_STEP function against a recording context (no game files). Run it after changing a patch file, a build-keyed host table or a profile key; --check only reports whether the page is
@@ -8,13 +8,13 @@
 # Usage: docs_patches.py [--check]
 import importlib.util, re, subprocess, sys, pathlib, types
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO)); import prepare  # noqa: E702 (its folders)
 import game   # noqa: E402
 
 OUT = REPO / 'docs/agents/game-patches.md'
 SDK = REPO / 'prepare/rewrite/sdk_patches.py'
-HOST = ['runtime', 'runtime']   # tracked files only: runtime/gen and other build output are git-ignored
+HOST = ['runtime']   # tracked files only: runtime/gen and other build output are git-ignored
 HOST_EXT = ('.c', '.m', '.mm', '.h', '.inc', '.swift')
 # What a build-keyed host table does (the table's name in the source; a row of another table is listed under its own name)
 TABLES = {'k_locks': 'engine frame limit set to fps_target', 'k_ue': "Unreal's allocator on a host malloc zone", 'k_nier_dr': 'frame interval and dynamic-resolution floor'}
@@ -285,7 +285,7 @@ def frame_step_sites(fn, base=0, others=(), found=None):   # (offset, reason) of
 def host_files():   # the host's tracked sources without its tests: what the build-ID scan below and the title-ID check (test_architecture.py) read
     tracked = subprocess.run(['git', 'ls-files', *HOST], cwd=REPO, capture_output=True, text=True, check=True).stdout.split('\n')
     files = sorted(REPO / f for f in set(tracked) if f)   # a set: ls-files lists a file in a merge conflict once per stage
-    return [p for p in files if p.suffix in HOST_EXT and 'tests' not in p.relative_to(REPO).parts[2:]]
+    return [p for p in files if p.suffix in HOST_EXT and 'tests' not in p.relative_to(REPO).parts[1:]]
 
 
 def host_rows(builds):   # {build ID: [(file, line, what)]}: rows and checks of the host keyed by a main build ID
@@ -341,7 +341,7 @@ def switches(gs):   # [(key, value, [games])] of every profile key set away from
 
 DUP = set()
 def name(g): return g.get('name', g.id) + (f' ({g.id})' if g.id in DUP else '')
-def note(g): return f'[{name(g)}](../../dm/games/{g.id}/README.md)'
+def note(g): return f'[{name(g)}](../../titles/{g.id}/README.md)'
 
 
 def version(builds, bid, owner=None):   # "1.4.3 main" from the build rows (of the owning profile first)
@@ -519,7 +519,7 @@ def page():
          '## Translator rules keyed by a shader\'s code', '',
          *[f'- {link(p, n)}: {c} (**{arrow(e)}**, {status(e)}: {e["why"]})' for p, n, c, e in shaders], '',
          '## Profile switches', '',
-         'Profile keys (`game.tsv`) whose value changes what the host does, set away from their default ([keys](../../dm/games/README.md)); the rarest first. Sizes, layouts and the '
+         'Profile keys (`game.tsv`) whose value changes what the host does, set away from their default ([keys](../../titles/README.md)); the rarest first. Sizes, layouts and the '
          'controller layout are left out.', '',
          '| Key and value | Games | Binding | Why |', '|---|---|---|---|',
          *[f'| `{k} {v}` | {", ".join(note(g) for g in gl)} | {arrow(e)}, {status(e)} | {e["why"]} |' for k, v, gl, e in sw], '']

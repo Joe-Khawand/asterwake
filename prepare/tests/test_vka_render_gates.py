@@ -13,13 +13,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # 
 import dmsh_abi as abi
 import shader_job
 import vk_android_spv as spv
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 
 def compile_fixture(directory, body, *sources):
     source = Path(directory) / 'fixture.c'
     exe = source.with_suffix('')
     source.write_text(body)
-    subprocess.run(['cc', '-std=gnu11', '-Werror', '-fsanitize=address,undefined', '-I', VK,
+    subprocess.run(['cc', '-std=gnu11', '-Werror', '-fsanitize=address,undefined', *INCLUDES, '-I', VK,
                     '-I', GFX / 'nvn', '-I', GFX / 'gpu',
                     source, *sources, '-o', exe], check=True)
     return exe

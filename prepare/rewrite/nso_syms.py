@@ -72,17 +72,17 @@ def area(s):
     if s.startswith('_Z'): return 'other C++'
     return 'C / libc'
 
-def host_hooks(host, forced=True):
-    """The names the host resolves imports to: HLE / HLE_FORCE hooks in runtime/*.c and runtime's (nn::vi, nv::, NVN), the libc passthrough table (hle_table.c L), the Vulkan layer (VK / VKB in runtime/vk/*.m).
+def host_hooks(runtime, forced=True):
+    """The names the host resolves imports to: HLE / HLE_FORCE hooks in the modules of runtime/ and the libc passthrough table (hle_table.c L). A Vulkan game's calls go to the
+    phone's driver whatever their name (vka_guestvk.c), so they are not listed.
     forced=False leaves out the HLE_FORCE hooks: some wrap the module's own function (glslcCompile), so the module that defines it is still needed"""
-    hooks, d = set(), glob.escape(host)   # escaped: brackets in a parent folder are a glob pattern
-    for f in glob.glob(os.path.join(d, '*.c')) + glob.glob(os.path.join(d, '../gfx/*.c')) + glob.glob(os.path.join(d, '../gfx/nvn/*.c')):
-        t = open(f, encoding='utf-8', errors='replace').read()
+    hooks = set()
+    for f in sorted(Path(runtime).glob('*/*.c')):
+        if f.parent.name == 'tests': continue
+        t = f.read_text(encoding='utf-8', errors='replace')
         hooks |= set(re.findall(r'\bHLE\(\s*"([^"]+)"', t))
         if forced: hooks |= set(re.findall(r'\bHLE_FORCE(?:_DIRECT|_ALIAS)?\(\s*"([^"]+)"', t))
-        if os.path.basename(f) == 'hle_table.c': hooks |= set(re.findall(r'\bL\((\w+)\)', t))
-    for f in glob.glob(os.path.join(d, '../gfx/vk/*.m')):
-        hooks |= set(re.findall(r'^VKB?\((vk\w+),', open(f, encoding='utf-8', errors='replace').read(), re.M))
+        if f.name == 'hle_table.c': hooks |= set(re.findall(r'\bL\((\w+)\)', t))
     return hooks
 
 if __name__ == '__main__':

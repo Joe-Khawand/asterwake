@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 
 DM = Path(__file__).resolve().parents[2]
@@ -13,7 +14,7 @@ class Reconstruction(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "resize"
             subprocess.run(["cc", "-std=c11", "-Wall", "-Werror", "-fsanitize=address,undefined",
-                            "-I", DM / "third_party/vulkan-headers/include",
+                            *INCLUDES, "-I", DM / "third_party/vulkan-headers/include",
                             "-x", "c", "-", "-o", exe], input=code, text=True, check=True)
             subprocess.run([exe], check=True, timeout=10)
 

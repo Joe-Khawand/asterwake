@@ -12,7 +12,7 @@
 #include "guest/hle.h"
 #include "gpu/nvn_protos.h"
 #include "nvn_count.h"
-#include "nvn_tex.h"
+#include "gpu/nvn_tex.h"
 #include "nvn_dpool.h"
 #include "gpu/nvn_deswizzle.h"
 #include "gpu/nvn_mtl.h"

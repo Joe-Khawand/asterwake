@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 GFX = Path(__file__).resolve().parents[1]
 
@@ -15,7 +16,7 @@ def function(source, start):
 class SparseBuffers(unittest.TestCase):
     def test_virtual_gpu_ranges(self):
         nvn = (GFX / "nvn/hle_nvn.c").read_text()
-        mem, draw, replay = [(GFX / f"vk_android/vka_{name}.c").read_text() for name in ("mem", "draw", "exec")]
+        mem, draw, replay = [(GFX / f"vulkan/vka_{name}.c").read_text() for name in ("mem", "draw", "exec")]
         code = r"""
 #include <assert.h>
 #include <stdint.h>
@@ -488,7 +489,7 @@ int main(void) {
             source.write_text(code)
             exe = source.with_suffix("")
             subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined",
-                            "-pthread", "-I", GFX / 'vulkan', source, "-o", exe], check=True)
+                            "-pthread", *INCLUDES, "-I", GFX / 'vulkan', source, "-o", exe], check=True)
             subprocess.run([exe], check=True)
 
     def test_storage_view_window_and_gaps(self):

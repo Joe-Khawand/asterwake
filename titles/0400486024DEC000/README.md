@@ -148,7 +148,7 @@ mkdir -p "$WORK/run/save" "$WORK/run/temp" "$WORK/font"
 python3 tools/make_ext_font.py "$WORK/font/nintendo_ext.ttf"
 DM_ROOT="$WORK" DM_ROMFS="$DUMP/base/romfs" DM_SAVE="$WORK/run/save" \
   DM_TEMP="$WORK/run/temp" DM_MSL_DIR="$WORK/shader/cache" DM_FONT_DIR="$WORK/font" \
-  DM_NVN_SHMAP="$PWD/dm/games/0400486024DEC000/shader_map.tsv" \
+  DM_NVN_SHMAP="$PWD/titles/0400486024DEC000/shader_map.tsv" \
   DM_WINDOW=1 DM_METAL_HUD=1 DM_AUDIO=1 \
   runtime/dmhost "$WORK/patched_v0"
 ```

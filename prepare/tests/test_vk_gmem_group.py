@@ -12,12 +12,13 @@ import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parent
-VKA = HERE.parents[0] / 'vk_android'
+VKA = HERE.parents[1] / 'runtime/vulkan'
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parents[2] / 'prepare/tests')]; import prepare  # noqa: E702 (its folders)
 import vk_android_spv as spv  # noqa: E402
 from test_vk_gmem_cache import calls  # noqa: E402
 from test_vk_gmem_direct import SHADER, outputs  # noqa: E402
 from test_vk_gmem_helpers import pool_table  # noqa: E402
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 M = 0xffffffff
 FIRST = '    uint t = gwide(io.w[0], io.w[1]); if (io.w[4] > 2u) t += g_w[1];\n'   # A's entry is the one kept when the group is checked: its loads run without a lookup, or some leave it
@@ -55,7 +56,7 @@ class GmemGroup(unittest.TestCase):
                 p[1], p[2] = c[1], c[2]; m.ins.remove(c)
             cls.before = spv.Module(m.data()); (d / 'b.spv').write_bytes(m.data())
             (d / 't.c').write_text(TOOL)
-            do('cc', '-g', '-fsanitize=address,undefined', f'-I{VKA}', f'-I{Path(__file__).resolve().parents[2] / 'runtime'}', '-o', d / 't', d / 't.c', *(VKA / f for f in ('vka_spvpatch.c', 'vka_spv_bcast.c')))
+            do('cc', '-g', '-fsanitize=address,undefined', *INCLUDES, f'-I{VKA}', f'-I{Path(__file__).resolve().parents[2] / 'runtime'}', '-o', d / 't', d / 't.c', *(VKA / f for f in ('vka_spvpatch.c', 'vka_spv_bcast.c')))
             cls.after, cls.n = {}, {}
             for mode in (1, 2):
                 cls.n[mode] = tuple(map(int, do(d / 't', d / 'b.spv', d / f'{mode}.spv', mode).split()))

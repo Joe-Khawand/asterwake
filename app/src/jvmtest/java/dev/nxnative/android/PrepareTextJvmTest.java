@@ -132,7 +132,7 @@ public final class PrepareTextJvmTest {
         // A tool that stops on an uncaught exception: the card had "Finding the shaders: exit code 1" and no reason (a player's split of Ocarina of Time from a .nup).
         // The runner's [RED] line (dm_pack.c) is the reason; without one, the traceback's last line; an earlier red line gives way to a later traceback
         String[] traced = {"targeted split: 1,442 of 186,583 RomFS files hold the shaders", "[RED] /Shader/a.bfsha: bad header (its shaders are left out)",
-                "progress: 16/1442", "Traceback (most recent call last):", "File \"/x/repo/dm/gfx/tools/shader_split.py\", line 3150, in main",
+                "progress: 16/1442", "Traceback (most recent call last):", "File \"/x/repo/prepare/shaders/shader_split.py\", line 3150, in main",
                 "want, why = profile_files(files, main_v)", "~~~~~~~~~~~~~^^^^^^^^^^^^^^^^", "raise KeyError(s)", "KeyError: 'Shader/b.bfsha'"};
         PrepareText.StopReason sr = new PrepareText.StopReason();
         for (String l : traced) sr.line(l);
@@ -176,7 +176,7 @@ public final class PrepareTextJvmTest {
         check(f.fix.equals(PrepareText.FIX_NONE) && f.text.equals(missing), "not included: nothing to retry");
 
         // An older job (no "fix"): its long error goes to Details, the card says where it stopped
-        String old = "cannot compare the dump's shaders with the app's list: /data/user/0/dev.nxnative.android/files/pack/d8f39dfec5d562c3/repo/dm/games/0400A3A01EE4C000/shader_map.tsv";
+        String old = "cannot compare the dump's shaders with the app's list: /data/user/0/dev.nxnative.android/files/pack/d8f39dfec5d562c3/repo/titles/0400A3A01EE4C000/shader_map.tsv";
         String text = PrepareText.failedText("Translating shaders", old, false);
         plain(text, "an older job's card");
         check(text.equals("Preparing stopped while translating shaders. Tap Retry. Details says why."), "older job: " + text);

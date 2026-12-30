@@ -26,7 +26,7 @@ class ReportsTest(unittest.TestCase):
     def exercise(self, case):
         with tempfile.TemporaryDirectory(dir=self.work.name) as tmp:
             subprocess.run(['java', '-Xmx96m', '-cp', self.classes, 'dev.nxnative.android.ReportJvmTest',
-                            case, tmp, ROOT / 'prepare'], check=True, timeout=60)
+                            case, tmp, ROOT / 'tools'], check=True, timeout=60)
 
     def test_redact(self):
         self.exercise('redact')

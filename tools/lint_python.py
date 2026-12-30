@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Python lint with a ratchet (.github/workflows/lint-python.yml): ruff (pyproject.toml's [tool.ruff]: lint rules for bugs, no formatting) over
-# prepare/pack/ and the tools under /. The findings the code had when the check came in are listed in tools/lint_python_baseline.tsv, keyed by tool,
+# prepare/ and tools/. The findings the code had when the check came in are listed in tools/lint_python_baseline.tsv, keyed by tool,
 # file, rule and message with a count (no line numbers: they survive edits elsewhere in the file). The check fails on a finding beyond its key's count (a new one) and on a
 # count above what the code has now (a fixed finding still listed: run --update). So the baseline only shrinks:
 #   --update      lowers counts to what the code has now and drops fixed entries; it never adds one (a new finding is fixed, or silenced on its line with a noqa and
@@ -12,7 +12,7 @@
 # Under GitHub Actions, new findings are annotated on their lines and a summary goes to $GITHUB_STEP_SUMMARY.
 import argparse, collections, json, os, re, subprocess, sys, pathlib
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = pathlib.Path(__file__).resolve().parents[1]
 BASELINE = REPO / 'tools/lint_python_baseline.tsv'
 REQS = '.github/requirements/lint.txt'
 TOOLS = ('ruff',)   # pyright was dropped: its findings were mostly Optional-narrowing noise

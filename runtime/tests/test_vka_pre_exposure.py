@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 
 VK = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
@@ -58,7 +59,7 @@ int main(int argc, char **argv) {
 """
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "exposure"
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Werror", "-I", Path(__file__).resolve().parents[2] / 'runtime/nvn',
+            subprocess.run(["cc", "-std=c11", "-Wall", "-Werror", *INCLUDES, "-I", Path(__file__).resolve().parents[2] / 'runtime/nvn',
                             "-I", Path(__file__).resolve().parents[2] / 'runtime/gpu', "-x", "c", "-", "-o", exe],
                            input=code, text=True, check=True)
             for name, args in (("FSR 3.1", []), ("GSR 2", ["gsr"])):

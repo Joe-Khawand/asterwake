@@ -6,6 +6,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 VKA = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
 READS = {   # a read, and how many of its positions change
@@ -50,7 +51,7 @@ class SameSize(unittest.TestCase):
             d = Path(t)
             def do(*a):
                 r = subprocess.run([str(x) for x in a], capture_output=True, text=True); assert r.returncode == 0, r.stdout + r.stderr; return r.stdout
-            (d / 't.c').write_text(TOOL); do('cc', '-g', '-fsanitize=address,undefined', f'-I{VKA}', f'-I{Path(__file__).resolve().parents[2] / 'runtime'}', '-o', d / 't', d / 't.c', *(VKA / f for f in ('vka_spvpatch.c', 'vka_spv_bcast.c')))
+            (d / 't.c').write_text(TOOL); do('cc', '-g', '-fsanitize=address,undefined', *INCLUDES, f'-I{VKA}', f'-I{Path(__file__).resolve().parents[2] / 'runtime'}', '-o', d / 't', d / 't.c', *(VKA / f for f in ('vka_spvpatch.c', 'vka_spv_bcast.c')))
             def patch(read, more='', out='b.spv'):
                 (d / 's.frag').write_text(SHADER % (read, more)); do('glslangValidator', '-V', '--target-env', 'vulkan1.2', d / 's.frag', '-o', d / 'a.spv')
                 n = int(do(d / 't', d / 'a.spv', d / out)); n and do('spirv-val', '--target-env', 'vulkan1.2', d / out); return n

@@ -4,12 +4,15 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 
+import sys
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'prepare/tests')]
 if __package__:
     from .vka_replay import DM, run_replay, run_texture
 else:
-    from vka_replay import DM, run_replay, run_texture
+    from vka_replay import REPO as DM, run_replay, run_texture
 
 
 @lru_cache(None)
@@ -36,7 +39,7 @@ def run_fixture(code, *sources, args=((),)):
 """ + code)
         exe = source.with_suffix("")
         subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined",
-                        "-I", DM / "gfx/vk_android", "-I", DM / "gfx/nvn", "-I", DM / "gfx/nvn/include",
+                        *INCLUDES, "-I", DM / "runtime/vulkan", "-I", DM / "runtime/nvn", "-I", DM / "runtime/gpu",
                         "-I", DM / "third_party/vulkan-headers/include",
                         source, *sources, "-o", exe], check=True)
         for argv in args:
@@ -45,7 +48,7 @@ def run_fixture(code, *sources, args=((),)):
 
 class ReplayTextures(unittest.TestCase):
     def test_inline_retirement_waits_for_this_submission(self):
-        vk = DM / 'gfx/vk_android'
+        vk = DM / 'runtime/vulkan'
         dev = (vk / 'vka_dev.c').read_text()
         worker = (vk / 'vka_worker.c').read_text()
         code = r"""
@@ -415,7 +418,7 @@ int main(void) {
     }
 }
 """
-        run_fixture(code, DM / "runtime/nvn/nvn_tex.c", DM / "runtime/gpu/nvn_deswizzle.c")
+        run_fixture(code, DM / "runtime/gpu/nvn_tex.c", DM / "runtime/gpu/nvn_deswizzle.c")
 
     def test_linear_read_after_writeback(self):
         run_texture("linear_read")
@@ -616,7 +619,7 @@ void vka_rc_transfer(uint64_t, uint64_t);
 int vka_counter_source(uint64_t);
 """ + section("enum { GW_COPY", "// Each draw writes its own log")
     + section("typedef struct {\n    const uint8_t *table;", "static int img_by_mem(")
-    + section("static int gml_may_write(", '#include "vulkan/vka_mip_back.inc"')
+    + section("static int gml_may_write(", '#include "vka_mip_back.inc"')
     + block("typedef struct { int kind; uint32_t mode, v, type;", "static uint64_t g_frame,")
     + block("enum { RCK_TS", "static int g_rcl")
     + block("static uint64_t g_rcg_lo,", "static int rcg_init(")
@@ -1005,7 +1008,7 @@ int main(void) {
 """)
 
     def storage_pointer(self, main):
-        vk = DM / "gfx/vk_android"
+        vk = DM / "runtime/vulkan"
         draw = (vk / "vka_draw.c").read_text()
         code = r"""
 #include <assert.h>
@@ -2041,7 +2044,7 @@ int main(void) {
     assert(nvn_tex_mirror_t2t(&t, 0, 0, &r, &d, 0, 0, &r) == -1);
 }
 """
-        run_fixture(code, DM / "runtime/nvn/nvn_tex.c")
+        run_fixture(code, DM / "runtime/gpu/nvn_tex.c")
 
     def test_buffer_image_numeric_class(self):
         run_replay("tbuf", "numeric")

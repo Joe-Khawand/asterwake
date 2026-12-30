@@ -28,8 +28,8 @@ STUTTER-TEST*.md
 *.internal.md
 
 # aarch64 Linux host (platform/linux/README.md): build output and the SDL3 headers and library copied from the device
-linux/build/
-linux/sysroot/
+platform/linux/build/
+platform/linux/sysroot/
 prepare/shaders/dmsh_xlate_bin/dmsh_xlate-linux
 prepare/rewrite/libnxarm32.dylib
 
@@ -40,3 +40,13 @@ prepare/rewrite/libnxarm32.dylib
 /platform/android/reports/.env*
 /platform/android/reports/wrangler.local.jsonc
 /platform/android/reports/node_modules/
+
+# Build output and tables made from a player's own game
+*.pkl
+*.h.tmp
+*.inc.tmp
+/runtime/gen/
+/prepare/shaders/dmsh_xlate/obj/
+/prepare/shaders/dmsh_xlate/bin/
+/third_party/ryujinx/**/obj/
+/third_party/ryujinx/**/bin/

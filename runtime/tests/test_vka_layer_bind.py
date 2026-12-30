@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 VK = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
 
@@ -51,7 +52,7 @@ int main(void) {
 """
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "stages"
-            subprocess.run(["cc", "-std=gnu11", "-Wall", "-Werror", "-I", nvn, "-I", Path(__file__).resolve().parents[2] / 'runtime/gpu',
+            subprocess.run(["cc", "-std=gnu11", "-Wall", "-Werror", *INCLUDES, "-I", nvn, "-I", Path(__file__).resolve().parents[2] / 'runtime/gpu',
                             "-x", "c", "-", "-o", exe], input=code, text=True, check=True)
             subprocess.run([exe], check=True)
 
@@ -62,7 +63,7 @@ int main(void) {
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "bind.c"
             src.write_text(PRE + writer + retry + RUN)
-            subprocess.run(["cc", "-std=gnu11", "-pthread", "-I", VK, src, "-o", "bind"], cwd=tmp, check=True)
+            subprocess.run(["cc", "-std=gnu11", "-pthread", *INCLUDES, "-I", VK, src, "-o", "bind"], cwd=tmp, check=True)
             subprocess.run(["./bind"], cwd=tmp, check=True)
             req = Path(tmp) / "layer/req"
             self.assertEqual(sorted(p.stem for p in req.glob("*.ctl")), [f"{i:016x}" for i in range(1, 10)])

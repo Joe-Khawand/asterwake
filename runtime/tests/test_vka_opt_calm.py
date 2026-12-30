@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = (ROOT / 'runtime/vulkan/vka_pso.c').read_text(encoding='utf-8')
@@ -111,7 +112,7 @@ class OptCalm(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             c, exe = Path(d, 't.c'), Path(d, 't')
             c.write_text(stub.replace('@CODE@', code), encoding='utf-8')
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-I', ROOT / 'runtime/vulkan', '-o', exe, c], check=True)
+            subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', *INCLUDES, '-I', ROOT / 'runtime/vulkan', '-o', exe, c], check=True)
             subprocess.run([exe], check=True)
 
     def test_waits_for_a_burst_and_no_longer(self):

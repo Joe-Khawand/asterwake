@@ -1,8 +1,7 @@
-# libnxhost.so: the Horizon host (runtime) and the graphics (runtime), for Android arm64-v8a, API 33+ (platform/android/PORTING.md).
+# libnxhost.so: the game process (runtime/: one folder for each module) for Android arm64-v8a, API 33+ (platform/android/PORTING.md).
 # The launcher APK builds it through app/src/main/cpp/CMakeLists.txt. Alone, with the NDK's toolchain file:
 #   cmake -S platform/android/host -B <build> -G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=33
 #   cmake --build <build>
-# NVN replays on Vulkan (runtime/vulkan); audio output, AAC, H.264 and input are Android implementations (runtime, runtime/media/movie_avc_android.c).
 cmake_minimum_required(VERSION 3.22)
 project(nxhost C CXX ASM)
 
@@ -11,7 +10,7 @@ if(NOT ANDROID OR NOT CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
 endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
-get_filename_component(ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+get_filename_component(ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
 # Source paths in the libraries (__FILE__ in log lines, debug info) relative to the repository, not the build machine's folders
 add_compile_options(-ffile-prefix-map=${ROOT}/=)
 add_library(rewrite_scan SHARED ${ROOT}/prepare/rewrite/rewrite_scan.c)
@@ -25,8 +24,7 @@ target_compile_options(nxarm32 PRIVATE -O2 -Wall -Wno-unused-function)
 add_library(nxcpk SHARED ${ROOT}/prepare/formats/cpk_crilayla.c)
 target_compile_options(nxcpk PRIVATE -O3 -Wall -Wextra -Werror)
 
-set(HOST ${ROOT}/runtime)
-set(GFX ${ROOT}/runtime)
+set(RUNTIME ${ROOT}/runtime)
 set(TP ${ROOT}/third_party)
 # The shader split loads the decoder in its own Android service process.
 add_subdirectory(${TP}/ooz ${CMAKE_CURRENT_BINARY_DIR}/ooz)
@@ -37,7 +35,7 @@ get_filename_component(companion_src "${companion_api}" DIRECTORY)
 add_subdirectory("${companion_src}" ${CMAKE_CURRENT_BINARY_DIR}/companion)
 
 # Mach-O assembly → ELF assembly (macho_asm_to_elf.py), so the Apple sources stay as they are
-set(ASM_IN ${HOST}/entry.S ${HOST}/arm32_entry.S ${GFX}/nvn/nvn_entry.S ${GFX}/nvn/nvn_thunks.S)
+set(ASM_IN ${RUNTIME}/guest/entry.S ${RUNTIME}/guest/arm32_entry.S ${RUNTIME}/nvn/nvn_entry.S ${RUNTIME}/nvn/nvn_thunks.S)
 set(ASM_OUT)
 foreach(s ${ASM_IN})
   get_filename_component(n ${s} NAME_WE)
@@ -48,15 +46,15 @@ foreach(s ${ASM_IN})
   list(APPEND ASM_OUT ${o})
 endforeach()
 
-# The host: every C file of runtime but the Apple-only ones (the same wildcard as the Makefile, so a new hle_*.c needs no change here)
-file(GLOB HOST_C CONFIGURE_DEPENDS ${HOST}/*.c)
+# Every C file of every module: a new file needs no change here. The renderer's optional parts, in folders of their own, follow below
+file(GLOB HOST_C CONFIGURE_DEPENDS ${RUNTIME}/*/*.c)
+list(FILTER HOST_C EXCLUDE REGEX "/runtime/tests/")
 # The calls from a 32-bit game's code into the host, one thunk for each kind
-file(GLOB_RECURSE ARM32_IN CONFIGURE_DEPENDS ${HOST}/*.c ${GFX}/*.c)
+file(GLOB_RECURSE ARM32_IN CONFIGURE_DEPENDS ${RUNTIME}/*.c)
 add_custom_command(OUTPUT ${GEN}/arm32/arm32_thunks.h
   COMMAND ${Python3_EXECUTABLE} ${ROOT}/prepare/rewrite/arm32_thunks.py ${GEN}/arm32/arm32_thunks.h
-  DEPENDS ${ROOT}/prepare/rewrite/arm32_thunks.py ${ROOT}/prepare/rewrite/arm32_exceptions.py ${ROOT}/prepare/rewrite/gen_arm32_bridges.py ${ARM32_IN})
-set_source_files_properties(${HOST}/arm32_bridge.c PROPERTIES OBJECT_DEPENDS ${GEN}/arm32/arm32_thunks.h INCLUDE_DIRECTORIES ${GEN}/arm32)
-list(APPEND HOST_C ${HOST}/plat/plat_android.c ${HOST}/plat/movie_avc_android.c ${HOST}/plat/front_android.c)
+  DEPENDS ${ROOT}/prepare/rewrite/arm32_thunks.py ${ROOT}/prepare/rewrite/arm32_exceptions.py ${ROOT}/prepare/rewrite/arm32_types.py ${ARM32_IN})
+set_source_files_properties(${RUNTIME}/guest/arm32_bridge.c PROPERTIES OBJECT_DEPENDS ${GEN}/arm32/arm32_thunks.h INCLUDE_DIRECTORIES ${GEN}/arm32)
 # Local wireless (nn::ldn) over IP: pokopia-native's portable co-op module, wired by runtime/services/hle_coop.c and inert unless DM_COOP is set. The module is a pinned
 # third-party source the tree vendors separately (third_party/pokopia-coop by default; -DNX_COOP_VENDOR_DIR=<dir> builds against a copy elsewhere). Where it is absent
 # the host builds as before: NX_COOP_VENDOR=0, dm_coop_node() is NULL and every hook keeps its offline answer
@@ -80,27 +78,22 @@ if(EXISTS "${NX_COOP_VENDOR_DIR}/coop.h")
 else()
   message(STATUS "co-op module not found at ${NX_COOP_VENDOR_DIR}: local wireless stays offline (NX_COOP_VENDOR=0)")
 endif()
-# Audio (AAudio, in hle_audio.c), AAC and H.264 (AMediaCodec), input, motion, rumble and the JNI bindings: runtime
-file(GLOB HOST_ANDROID_C CONFIGURE_DEPENDS ${HOST}/android/*.c)
-list(APPEND HOST_C ${HOST_ANDROID_C})
-# runtime: the NVN front (hle_nvn.c and its C helpers), nn::vi, nvdrv, the CPU texture code
-file(GLOB GFX_C CONFIGURE_DEPENDS ${GFX}/*.c ${GFX}/nvn/*.c ${GFX}/tex/*.c ${GFX}/vk_android/*.c)   # vk_android: the NVN → Vulkan replay
 # FSR 4.1.2 Lite (runtime/vulkan/fsr4npu, GPL-3.0-or-later): the Upscaler's FSR 4.1 Lite mode on the phone's NPU (vka_ndsr_fsr4.inc)
 if(NX_FSR4_LITE)
-  file(GLOB FSR4_C CONFIGURE_DEPENDS ${GFX}/vk_android/fsr4npu/*.c)
-  list(APPEND GFX_C ${FSR4_C})
+  file(GLOB FSR4_C CONFIGURE_DEPENDS ${RUNTIME}/vulkan/fsr4npu/*.c)
+  list(APPEND HOST_C ${FSR4_C})
   if(NX_NPU_SUPPORT)
-    list(REMOVE_ITEM GFX_C ${GFX}/vk_android/fsr4npu/fsr4_qnn.c ${GFX}/vk_android/vka_fsr4_qnn.c)
-    list(APPEND GFX_C ${CMAKE_CURRENT_LIST_DIR}/../npu/client.c)
-    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/../npu/client.c PROPERTIES INCLUDE_DIRECTORIES "${GFX}/vk_android")
+    list(REMOVE_ITEM HOST_C ${RUNTIME}/vulkan/fsr4npu/fsr4_qnn.c ${RUNTIME}/vulkan/vka_fsr4_qnn.c)
+    list(APPEND HOST_C ${CMAKE_CURRENT_LIST_DIR}/../npu/client.c)
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/../npu/client.c PROPERTIES INCLUDE_DIRECTORIES "${RUNTIME}")
   endif()
 endif()
 # Lossless Scaling frame generation (runtime/vulkan/lsfg, ported from Eden): GPL-3.0-or-later, so a libnxhost.so built with it (the default) is GPL-3.0-or-later as a whole
 # (platform/android/README.md, platform/android/NOTICE.md). -DNX_LSFG=OFF (Gradle -PnxLsfg=false) leaves it out: the rest of nxnative is MIT, and vka_framegen.c then reports "not in this build"
 option(NX_LSFG "Lossless Scaling frame generation (GPL-3.0-or-later)" ON)
 if(NX_LSFG)
-  file(GLOB LSFG_C CONFIGURE_DEPENDS ${GFX}/vk_android/lsfg/*.c)
-  list(APPEND GFX_C ${LSFG_C})
+  file(GLOB LSFG_C CONFIGURE_DEPENDS ${RUNTIME}/vulkan/lsfg/*.c)
+  list(APPEND HOST_C ${LSFG_C})
   if(NX_HEXAGON_HOST)
     file(GLOB HEXAGON_C CONFIGURE_DEPENDS "${NX_HEXAGON_HOST}/lsfg_npu_*.c")
     add_library(nxhexagon STATIC ${HEXAGON_C})
@@ -130,7 +123,7 @@ FetchContent_GetProperties(nxformat)
 if(NOT nxformat_POPULATED)
   FetchContent_Populate(nxformat)
 endif()
-add_library(nxarchive SHARED ${HOST}/nx_image.cpp)
+add_library(nxarchive SHARED ${RUNTIME}/files/nx_image.cpp)
 target_compile_features(nxarchive PRIVATE cxx_std_17)
 target_compile_definitions(nxarchive PRIVATE DM_NXFORMAT)
 target_compile_options(nxarchive PRIVATE -O2 -Wall -Wextra -fvisibility=hidden)
@@ -189,17 +182,16 @@ target_include_directories(dav1d PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/dav1d_confi
 target_compile_options(dav1d PRIVATE -O2 -w -fvisibility=hidden)
 target_compile_definitions(dav1d PRIVATE _GNU_SOURCE)
 
-# One host runs every game: it takes the selected game's settings from the launcher at run time (generic/generic_profile.h). game.py writes the rest, the
-# tables that name the exact build they are for. The handlers of the gates of runtime do nothing unless the rewriter placed their gate in the game
+# One host runs every game: it takes the selected game's settings from the launcher at run time (runtime/base/generic_profile.h). game.py writes the rest, the
+# tables that name the exact build they are for. The gates' handlers (runtime/extras) do nothing unless the rewriter placed their gate in the game
 set(GAME_H ${GEN}/game_profile.h)
 file(GLOB PROFILES CONFIGURE_DEPENDS ${ROOT}/titles/*/game.tsv ${ROOT}/titles/*/patches.py)
 add_custom_command(OUTPUT ${GAME_H}
-  COMMAND ${Python3_EXECUTABLE} ${ROOT}/prepare/survey/game.py generic-header ${CMAKE_CURRENT_SOURCE_DIR}/generic ${GAME_H}
-  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/generic/game.tsv ${CMAKE_CURRENT_SOURCE_DIR}/generic/generic_profile.h ${ROOT}/prepare/survey/game.py ${PROFILES})
-add_library(nxhost SHARED ${HOST_C} ${GFX_C} ${ASM_OUT} ${GAME_H} ${CMAKE_CURRENT_SOURCE_DIR}/generic/generic_profile.c)
+  COMMAND ${Python3_EXECUTABLE} ${ROOT}/prepare/survey/game.py generic-header ${RUNTIME}/base ${GAME_H}
+  DEPENDS ${RUNTIME}/base/game.tsv ${RUNTIME}/base/generic_profile.h ${ROOT}/prepare/survey/game.py ${PROFILES})
+add_library(nxhost SHARED ${HOST_C} ${ASM_OUT} ${GAME_H})
 target_compile_definitions(nxhost PRIVATE DM_GENERIC_HOST=1)
-target_include_directories(nxhost PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/generic)
-target_include_directories(nxhost PRIVATE ${GEN} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
+target_include_directories(nxhost PRIVATE ${GEN} ${RUNTIME} ${ROOT} ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${NX_COOP_VENDOR_DIR})
 if(TARGET nxhexagon)
   target_link_libraries(nxhost PRIVATE nxhexagon)
   target_compile_definitions(nxhost PRIVATE NX_HEXAGON)

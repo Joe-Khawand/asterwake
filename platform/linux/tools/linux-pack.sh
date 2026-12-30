@@ -27,9 +27,9 @@ DOTNET_SDK_VERSION=10.0.404
 DOTNET_SDK_ARM64_SHA512=3533a3869da219cac45c567aadac3d8e96cdf1c6a04fe1c1d5fdeefea5d45af8424488f0144730d11b4a751f7ad546fb11e4c2b2725cd8401efee726711f8f11
 DOTNET_SDK_X64_SHA512=577d0eb17fec33d029104c5c63a1ab0accc3e28776274abef2218dbac5af18d2109b5406d26b31d76f5c245215e3ba0926a94c20246c672c41847c9e1eb1dc50
 set -e
-ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 ENV=${NX_PACK_ENV:-${XDG_DATA_HOME:-$HOME/.local/share}/asterwake/packer}
-XBIN="$ROOT/dm/gfx/tools/dmsh_xlate_bin"
+XBIN="$ROOT/prepare/shaders/dmsh_xlate_bin"
 WRAP="$XBIN/dmsh_xlate-linux"   # (beside the dlls: vk_android_build.py checks the dlls next to the translator it is given)
 
 # The CPU's .NET name: arm64 or x64
@@ -75,7 +75,7 @@ setup() {
   printf '#!/bin/sh\n# The shader translator on Linux (platform/linux/tools/linux-pack.sh): the portable dlls beside this script under the .NET 10 runtime\nexec "${DOTNET_ROOT:-%s}/dotnet" "$(dirname "$0")/dmsh_xlate.dll" "$@"\n' "$ENV/dotnet" > "$WRAP"
   chmod +x "$WRAP"
   command -v spirv-val >/dev/null || echo "[RED] spirv-val is not on PATH: install SPIRV-Tools (Ubuntu/Debian: sudo apt install spirv-tools) before packing shaders"
-  echo "translator: $("$WRAP" --source-sha) (the tree expects $(cd "$ROOT/dm/gfx/tools" && "$ENV/venv/bin/python" -c 'from dmsh_chain import xlate_source_sha as s; print(s() if callable(s) else s)'))"
+  echo "translator: $("$WRAP" --source-sha) (the tree expects $(cd "$ROOT/prepare/shaders" && "$ENV/venv/bin/python" -c 'from dmsh_chain import xlate_source_sha as s; print(s() if callable(s) else s)'))"
   echo "ready: $ENV"
 }
 
@@ -86,7 +86,7 @@ setup() {
 # unchanged) with this machine's runtime identifier, in <env>/xlate/<source tree digest>/: vk_android_build.py checks the digest it embeds against
 # the tree, so a new tree needs `lib` again (until then the packer uses the wrapper). The SDK stays in <env>/sdk; the NuGet packages are checked against
 # platform/linux/tools/xlate-nuget.sha512 before they are used
-TREE=$(cd "$ROOT/dm/gfx/tools" && python3 xlate_tree.py 2>/dev/null) || TREE=
+TREE=$(cd "$ROOT/prepare/shaders" && python3 xlate_tree.py 2>/dev/null) || TREE=
 XLIB="$ENV/xlate/$TREE/libdmsh_xlate.so"
 # SPIRV-Tools' shared library: SPIRV_VAL when it names one (a build of its own: Debian and Ubuntu package only the programs), else the system's
 spirv_lib() { case "$SPIRV_VAL" in *.so|*.so.*) [ -f "$SPIRV_VAL" ] && { echo "$SPIRV_VAL"; return; } ;; esac; { ldconfig -p 2>/dev/null | awk '/libSPIRV-Tools-shared\.so /{print $NF; exit}'; ls /usr/lib64/libSPIRV-Tools-shared.so /usr/lib/libSPIRV-Tools-shared.so /usr/lib/*-linux-gnu/libSPIRV-Tools-shared.so 2>/dev/null; } | head -1; }
@@ -100,7 +100,7 @@ lib() {
     rm -rf "$ENV/sdk.part"; mkdir "$ENV/sdk.part"; tar -xzf "$ENV/sdk.tar.gz" -C "$ENV/sdk.part"; rm -f "$ENV/sdk.tar.gz"
     rm -rf "$ENV/sdk"; mv "$ENV/sdk.part" "$ENV/sdk"
   fi
-  P="$ROOT/dm/gfx/tools/dmsh_xlate_android"; O="$ENV/xlate/$TREE"; N="$ENV/nuget.part"
+  P="$ROOT/prepare/shaders/dmsh_xlate_android"; O="$ENV/xlate/$TREE"; N="$ENV/nuget.part"
   mkdir -p "$P/obj" && printf '%s\n' "$TREE" > "$P/obj/tree.sha"   # (embedded as the library's --tree-sha, as build.sh does)
   rm -rf "$O.part" "$N"
   # The NuGet packages (the NativeAOT compiler, the runtime packs, the project's own) are restored into an empty folder first, which runs none of them,
@@ -111,7 +111,7 @@ lib() {
   dn restore || { rm -rf "$N"; echo "[RED] the translator library's NuGet packages did not restore"; exit 1; }
   bad=$(find "$N" -name '*.nupkg.sha512' | while read -r f; do
     r=${f#"$N"/}; id=${r%%/*}; v=${r#*/}; v=${v%%/*}
-    awk -F'\t' -v i="$id" -v v="$v" -v h="$(cat "$f")" '$1 == i && $2 == v && $3 == h {ok = 1} END {exit !ok}' "$ROOT/linux/tools/xlate-nuget.sha512" ||
+    awk -F'\t' -v i="$id" -v v="$v" -v h="$(cat "$f")" '$1 == i && $2 == v && $3 == h {ok = 1} END {exit !ok}' "$ROOT/platform/linux/tools/xlate-nuget.sha512" ||
       echo "$id $v"
   done)
   [ -z "$bad" ] || { rm -rf "$N"; echo "[RED] NuGet packages not in platform/linux/tools/xlate-nuget.sha512 or with another sha512, nothing built:" $bad; exit 1; }
@@ -134,8 +134,8 @@ case "$1" in
        n=$(nproc 2>/dev/null || echo 4); [ "$n" -gt 12 ] && n=12   # (measured up to 12)
        echo "shader build: the translator and SPIRV-Tools libraries, ${DMSH_VK_PROCS:-$n} worker interpreters"
        DMSH_VK_PROCS=${DMSH_VK_PROCS:-$n} DMSH_VK_XLATE_J=${DMSH_VK_XLATE_J:-$n} XLATE="$XLIB" SPIRV_VAL="$SV" \
-         exec "$ENV/venv/bin/python" "$ROOT/scripts/pack_android.py" "$@"
+         exec "$ENV/venv/bin/python" "$ROOT/prepare/pack/pack_android.py" "$@"
      fi
      echo "shader build: the translator program, on about one core for its Python half (platform/linux/tools/linux-pack.sh lib: one per core)"
-     DOTNET_ROOT="$ENV/dotnet" XLATE="$WRAP" exec "$ENV/venv/bin/python" "$ROOT/scripts/pack_android.py" "$@" ;;
+     DOTNET_ROOT="$ENV/dotnet" XLATE="$WRAP" exec "$ENV/venv/bin/python" "$ROOT/prepare/pack/pack_android.py" "$@" ;;
 esac

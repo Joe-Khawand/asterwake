@@ -7,6 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from prepare.tests.test_unity_text_glslc import glslc_output, ss
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
 import drp
 
 

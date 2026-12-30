@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import launcher_src
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 REPO = Path(__file__).resolve().parents[2]
 SRC = launcher_src.APP / 'main/java/dev/nxnative/android'
@@ -47,8 +48,8 @@ class SharedHost(unittest.TestCase):
         games = re.search(r'^nxGames=(.*)$', (REPO / 'app/gradle.properties').read_text(encoding='utf-8'), re.M)[1].split(',')
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / 'read.c').write_text(READ)
-            generic = REPO / 'runtime/base/generic'
-            subprocess.run(['cc', '-I', str(generic), '-o', f'{d}/read', f'{d}/read.c', str(REPO / 'runtime/base/generic_profile.c')], check=True)
+            generic = REPO / 'runtime/base'
+            subprocess.run(['cc', *INCLUDES, '-I', str(generic), '-o', f'{d}/read', f'{d}/read.c', str(REPO / 'runtime/base/generic_profile.c')], check=True)
             for game in games:
                 own, ids = rows(game), 'main=' + '1' * 32 + '\tsdk=' + '2' * 32
                 # as Profile.hostSettings writes it

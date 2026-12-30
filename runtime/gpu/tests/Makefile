@@ -4,8 +4,8 @@ CFLAGS = -O2 -g -Wall -Wextra
 SAN ?=
 O ?=
 CLANG = clang $(SAN)
-$(O)t_tex: t_tex.c ../nvn_deswizzle.c ../nvn_deswizzle.h ../../nvn/nvn_tex.c ../../nvn/nvn_tex.h
-	$(CLANG) $(CFLAGS) -o $@ t_tex.c ../nvn_deswizzle.c ../../nvn/nvn_tex.c -lm
+$(O)t_tex: t_tex.c ../nvn_deswizzle.c ../nvn_deswizzle.h ../../gpu/nvn_tex.c ../../gpu/nvn_tex.h
+	$(CLANG) $(CFLAGS) -o $@ t_tex.c ../nvn_deswizzle.c ../../gpu/nvn_tex.c -lm
 run: t_tex
 	./t_tex
 .PHONY: run

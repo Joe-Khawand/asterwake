@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 GFX = Path(__file__).resolve().parents[1]
 
@@ -21,7 +22,7 @@ class SparseFlag(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / 'sparse.c'
             f.write_text(source())
-            subprocess.run(['cc', '-std=gnu11', '-w', '-I', str(GFX / 'gpu'), str(f), '-o', 'sparse'], cwd=tmp, check=True)
+            subprocess.run(['cc', '-std=gnu11', '-w', *INCLUDES, '-I', str(GFX / 'gpu'), str(f), '-o', 'sparse'], cwd=tmp, check=True)
             subprocess.run(['./sparse'], cwd=tmp, check=True)
 
 

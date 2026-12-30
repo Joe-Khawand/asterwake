@@ -475,7 +475,7 @@ def run_in_process(script, args, env, log, progress=None):
     with open(log, 'w', buffering=1, encoding='utf-8', errors='backslashreplace') as f:
         sys.stdout = sys.stderr = ProgressTee(f, saved[4], *progress) if progress else f
         try:
-            os.environ.update(env); sys.argv = [str(script)] + [str(a) for a in args]; sys.path.insert(0, str(REPO / 'prepare'))
+            os.environ.update(env); sys.argv = [str(script)] + [str(a) for a in args]; sys.path.insert(0, str(Path(script).parent))
             runpy.run_path(str(script), run_name='__main__')
         except SystemExit as e:
             if e.code is None: code = 0

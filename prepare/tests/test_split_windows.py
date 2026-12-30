@@ -4,6 +4,8 @@ import mmap, random, re, struct, tempfile, unittest
 from unittest import mock
 
 from prepare.tests.test_split_targeted import ss as split
+import sys
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
 import romfs
 
 

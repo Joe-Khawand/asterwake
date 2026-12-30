@@ -1,8 +1,8 @@
-// Tegra block-linear ↔ linear. Level / layer offsets and per-level block height and block depth always come from nvn/nvn_tex.c (nvn_tex_level_offset / nvn_tex_layout / nvn_tex_level_tiles).
+// Tegra block-linear ↔ linear. Level / layer offsets and per-level block height and block depth always come from gpu/nvn_tex.c (nvn_tex_level_offset / nvn_tex_layout / nvn_tex_level_tiles).
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
-#include "nvn/nvn_tex.h"
+#include "gpu/nvn_tex.h"
 
 // Decode level number level, layer number layer (layer of an array / cube; 0 for non-layered textures) from the whole-texture storage src_storage into linear dst_linear.
 // dst is laid out by block rows: dst_pitch bytes per row (≥ width in blocks of this level × bytes per block); for compressed formats one row = one row of blocks.

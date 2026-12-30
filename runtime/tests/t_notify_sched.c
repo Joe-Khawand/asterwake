@@ -9,7 +9,7 @@
 static int observed_wait(pthread_cond_t *, pthread_mutex_t *);
 #define pthread_cond_wait observed_wait
 #ifndef HLE_OE_SOURCE
-#define HLE_OE_SOURCE "../hle_oe.c"
+#define HLE_OE_SOURCE "services/hle_oe.c"
 #endif
 #include HLE_OE_SOURCE
 #undef pthread_cond_wait

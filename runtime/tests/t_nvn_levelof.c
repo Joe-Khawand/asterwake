@@ -1,8 +1,8 @@
-// A texture over the mip levels of another (runtime/nvn/nvn_tex.c nvn_tex_level_of, nvn_tex_parent_off): Mario Tennis Fever makes a 3584x3584 depth texture (format 0x33)
+// A texture over the mip levels of another (runtime/gpu/nvn_tex.c nvn_tex_level_of, nvn_tex_parent_off): Mario Tennis Fever makes a 3584x3584 depth texture (format 0x33)
 // whose storage is level 1 of its 7168x7168 four-level shadow map (0xC400000 bytes in, 0x3100000 bytes long: the log's serials 3145 and 3146). On the Switch both are one
 // storage; the Vulkan replay made the second an image of its own, so what the game drew through it never reached the shadow map's level 1 (a tree's shadow half drawn)
 #include <stdio.h>
-#include "nvn/nvn_tex.h"
+#include "gpu/nvn_tex.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)

@@ -8,6 +8,7 @@ import tempfile
 import unittest
 import zipfile
 import launcher_src
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 ROOT = Path(__file__).resolve().parents[2]
 JAVA = launcher_src.APP / 'main/java/dev/nxnative/android'
@@ -98,7 +99,7 @@ int main(void) {
 }
 ''')
             exe = Path(d) / 'render'
-            subprocess.run(['cc', '-std=c11', '-pthread', '-I', ROOT, main, '-o', exe], check=True)
+            subprocess.run(['cc', '-std=c11', '-pthread', *INCLUDES, '-I', ROOT, main, '-o', exe], check=True)
             subprocess.run([exe], check=True)
 
     def test_automatic_lite_paths(self):
@@ -246,7 +247,7 @@ int main(void) {
 }
 ''')
             exe = Path(d) / 'test'
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-I', ROOT, main, '-o', exe], check=True)
+            subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', *INCLUDES, '-I', ROOT, main, '-o', exe], check=True)
             subprocess.run([exe], check=True)
 
     @unittest.skipUnless(shutil.which('cc'), 'needs C compiler')
@@ -310,7 +311,7 @@ int main(void) {
 }
 ''')
             exe = folder / 'test'
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-I', folder, '-I', ROOT, main, '-o', exe], check=True)
+            subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', *INCLUDES, '-I', folder, '-I', ROOT, main, '-o', exe], check=True)
             subprocess.run([exe], check=True)
 
     @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'needs JDK')

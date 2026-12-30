@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 GFX = Path(__file__).resolve().parents[1]
 
@@ -120,7 +121,7 @@ int main(void) {
             src.write_text(code)
             nvn = GFX / 'nvn'
             subprocess.run(['cc', '-std=gnu11', '-U__APPLE__', '-D__ANDROID__',
-                            '-I', nvn, '-I', Path(__file__).resolve().parents[2] / 'runtime/gpu', src, nvn / 'nvn_capture.c',
+                            *INCLUDES, '-I', nvn, '-I', Path(__file__).resolve().parents[2] / 'runtime/gpu', src, nvn / 'nvn_capture.c',
                             '-pthread', '-o', 'capture'], cwd=temp, check=True)
             subprocess.run(['./capture'], cwd=temp, check=True, stdout=subprocess.PIPE)
 
@@ -211,7 +212,7 @@ int main(void) {
             src = Path(temp) / 'read.c'
             src.write_text(code)
             nvn = GFX / 'nvn'
-            subprocess.run(['cc', '-w', '-std=gnu11', '-U__APPLE__', '-D__ANDROID__', '-I', nvn, '-I', Path(__file__).resolve().parents[2] / 'runtime/gpu', src, '-o', 'read'], cwd=temp, check=True)
+            subprocess.run(['cc', '-w', '-std=gnu11', '-U__APPLE__', '-D__ANDROID__', *INCLUDES, '-I', nvn, '-I', Path(__file__).resolve().parents[2] / 'runtime/gpu', src, '-o', 'read'], cwd=temp, check=True)
             subprocess.run(['./read'], cwd=temp, check=True, stdout=subprocess.PIPE)
 
 

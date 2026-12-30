@@ -5,12 +5,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-import sys as _sys
-from pathlib import Path as _Path
-import launcher_src
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'app/tests'))
-import javatext  # noqa: E402
 from pathlib import Path
+import javatext
+import launcher_src
 
 REPO = Path(__file__).resolve().parents[2]
 JAVA = launcher_src.APP / 'main/java/dev/nxnative/android'

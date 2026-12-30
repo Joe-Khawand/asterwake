@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 
 VKA = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
@@ -155,5 +156,5 @@ int main(void) {
             source.write_text(code)
             exe = source.with_suffix("")
             subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined",
-                            "-pthread", "-I", VKA, source, "-o", exe], check=True)
+                            "-pthread", *INCLUDES, "-I", VKA, source, "-o", exe], check=True)
             subprocess.run([exe], check=True, timeout=30)

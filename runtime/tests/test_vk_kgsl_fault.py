@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 VKA = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
 TOOL = r'''#include <assert.h>
@@ -66,7 +67,7 @@ class KgslFault(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             src, exe = Path(d, 't.c'), Path(d, 't')
             src.write_text(TOOL)
-            subprocess.run(['cc', '-std=gnu11', '-Wall', '-Werror', '-I', VKA, src, '-o', exe], check=True)
+            subprocess.run(['cc', '-std=gnu11', '-Wall', '-Werror', *INCLUDES, '-I', VKA, src, '-o', exe], check=True)
             self.assertEqual(subprocess.run([exe], capture_output=True, text=True).stdout.strip(), 'ok')
 
 

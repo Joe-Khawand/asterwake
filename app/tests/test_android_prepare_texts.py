@@ -11,6 +11,7 @@ import launcher_src
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'app/tests'))
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'tools')]
 import i18n_xml as X  # noqa: E402
 
 APP = launcher_src.APP

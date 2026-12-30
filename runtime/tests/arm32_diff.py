@@ -7,6 +7,7 @@ Prints, per instruction name: agreed, different, no rule (the translator falls b
 --thumb: the Thumb encodings, some behind an IT. --special fills the vector registers with zeros, denormals, infinities and NaNs too.
 """
 import argparse, collections, ctypes, os, pathlib, random, re, signal, struct, subprocess, sys, tempfile
+INCLUDES = [f'-I{pathlib.Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 CRASHES = (signal.SIGILL, signal.SIGTRAP, signal.SIGABRT, signal.SIGBUS, signal.SIGSEGV)
 WORD_FILE = 'ARM32_DIFF_WORD'   # set in the child: where it notes the instruction it is running
@@ -29,7 +30,7 @@ import capstone
 import unicorn as uc
 from unicorn import arm_const as ua
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = pathlib.Path(__file__).resolve().parents[2]
 TEXT, DATA, SIZE, WINDOW = 0x00400000, 0x20000000, 0x00100000, 0x4000
 SENTINEL = 0x08FFFFFC
 THUMB_LDR_PC = b'\xdf\xf8\x00\xf0'  # ldr.w pc, [pc]
@@ -47,8 +48,8 @@ class Ctx(ctypes.Structure):   # runtime/guest/arm32.h arm32_ctx_t
 
 
 def build(tmp):
-    subprocess.run(['clang', '-O2', '-w', '-I', REPO / 'runtime', '-o', tmp / 'xlate', REPO / 'prepare/rewrite/arm32_xlate.c'], check=True)
-    subprocess.run(['clang', '-O1', '-w', '-shared', '-o', tmp / 'run.dylib', REPO / 'runtime/tests/arm32_diff.c', REPO / 'runtime/guest/arm32_entry.S'], check=True)
+    subprocess.run(['clang', '-O2', '-w', *INCLUDES, '-I', REPO / 'runtime', '-o', tmp / 'xlate', REPO / 'prepare/rewrite/arm32_xlate.c'], check=True)
+    subprocess.run(['clang', '-O1', '-w', '-shared', '-o', tmp / 'run.dylib', REPO / 'runtime/tests/arm32_diff.c', REPO / 'runtime/guest/arm32_entry.S', '-I', REPO / 'runtime'], check=True)
     lib = ctypes.CDLL(str(tmp / 'run.dylib'))
     lib.diff_init.restype = ctypes.c_void_p
     lib.diff_load.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_uint32]

@@ -5926,13 +5926,13 @@ class ResultUnpickler(pickle.Unpickler):
         return getattr(__import__(module), name)
 
 def digest_sources():
-    """The files a scan's results depend on besides the inputs: the Python of this folder, prepare and titles (shader_split.py and every module it can import:
+    """The files a scan's results depend on besides the inputs: the Python of prepare's folders and of titles (shader_split.py and every module it can import:
     romfs, unityfs, uepak, cpk, frostbite, smash_arc, profile_guess, game, nso, ...) and what the scan reads of the game's profile: game.tsv (the shader_* keys:
     source groups, key skip; modules) and the profile's Python. Not its other tables: the split writes those (shader_map.tsv ...) or never reads them (README,
     c1_full.tsv, cb_extent.tsv, the shader build's tables); shader_facts_manual.tsv is merged into the outputs after the scan"""
-    here = os.path.dirname(os.path.abspath(__file__))
+    parts = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     out = []
-    for d in (here, os.path.join(here, '../../tools'), os.path.join(here, '../../games')):
+    for d in (*(os.path.join(parts, n) for n in sorted(os.listdir(parts)) if n != 'tests'), os.path.join(parts, '../titles')):
         if os.path.isdir(d): out += [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith('.py')]
     prof = str(GAME.dir)
     out += [os.path.join(prof, f) for f in sorted(os.listdir(prof)) if f == 'game.tsv' or f.endswith('.py')]

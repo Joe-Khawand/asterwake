@@ -116,7 +116,7 @@ public final class VersionExtras {
         return false;
     }
 
-    /** Whether the preparation found the game's code using DLSS (pack.tsv's dlss row, tools/dlss_use.py) */
+    /** Whether the preparation found the game's code using DLSS (pack.tsv's dlss row, prepare/rewrite/dlss_use.py) */
     static boolean dlss(File[] packs) {
         if (packs != null) for (File d : packs) if (!facts(d)[1].isEmpty()) return true;
         return false;

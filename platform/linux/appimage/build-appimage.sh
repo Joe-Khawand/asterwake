@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds Asterwake-<version>-aarch64.AppImage on an x86_64 or arm64 machine with Docker (the cross image of platform/linux/build.sh):
-#   platform/linux/appimage/build-appimage.sh [title ID ...]      default: every host already built in linux/build/, else Mario Kart World
-# One host binary per game goes in (the game profile is compiled into the host, as on Android). Output: linux/build/appimage/
+#   platform/linux/appimage/build-appimage.sh [title ID ...]      default: every host already built in platform/linux/build/, else Mario Kart World
+# One host binary per game goes in (the game profile is compiled into the host, as on Android). Output: platform/linux/build/appimage/
 # Downloads appimagetool (x86_64) and the aarch64 AppImage runtime from the AppImage project's GitHub releases on first use, and fontTools from PyPI.
 # The pins: a version and the sha256 GitHub lists for the asset on its release page (a cached file is checked again on every run, a download before use).
 APPIMAGETOOL_VERSION=1.9.1
@@ -10,37 +10,37 @@ RUNTIME_VERSION=20251108   # (github.com/AppImage/type2-runtime: runtime-aarch64
 RUNTIME_SHA256=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
 FONTTOOLS_VERSION=4.67.0   # (as .github/requirements/lint.txt; a wheel, not hash-checked)
 set -e
-ROOT=$(cd "$(dirname "$0")/../.." && pwd); HERE="$ROOT/linux/appimage"; OUT="$ROOT/linux/build/appimage"; APPDIR="$OUT/AppDir"; TOOLS="$OUT/tools"
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd); HERE="$ROOT/platform/linux/appimage"; OUT="$ROOT/platform/linux/build/appimage"; APPDIR="$OUT/AppDir"; TOOLS="$OUT/tools"
 IDS="$*"
-[ -n "$IDS" ] || IDS=$(ls "$ROOT/linux/build" 2>/dev/null | grep -E '^[0-9A-F]{16}$' | tr '\n' ' ')
+[ -n "$IDS" ] || IDS=$(ls "$ROOT/platform/linux/build" 2>/dev/null | grep -E '^[0-9A-F]{16}$' | tr '\n' ' ')
 [ -n "$IDS" ] || IDS=0400C3F00006E000
 VER=$(git -C "$ROOT" describe --tags --always 2>/dev/null | sed 's/^v//'); VER=${VER:-dev}
 
 rm -rf "$APPDIR"; mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib/sdl3" "$TOOLS"
 for id in $IDS; do
-  echo "== host $id"; "$ROOT/linux/build.sh" "$id" | tail -1
-  cp "$ROOT/linux/build/$id/nxhost_$id" "$APPDIR/usr/bin/"
+  echo "== host $id"; "$ROOT/platform/linux/build.sh" "$id" | tail -1
+  cp "$ROOT/platform/linux/build/$id/nxhost_$id" "$APPDIR/usr/bin/"
 done
-[ -f "$ROOT/linux/build/sdl3/out/lib/libSDL3.so.0" ] || "$ROOT/linux/build-sdl3.sh"   # (the fallback SDL3 the AppImage carries, used only where the system has none)
-cp -L "$ROOT/linux/build/sdl3/out/lib/libSDL3.so.0" "$APPDIR/usr/lib/sdl3/"
+[ -f "$ROOT/platform/linux/build/sdl3/out/lib/libSDL3.so.0" ] || "$ROOT/platform/linux/build-sdl3.sh"   # (the fallback SDL3 the AppImage carries, used only where the system has none)
+cp -L "$ROOT/platform/linux/build/sdl3/out/lib/libSDL3.so.0" "$APPDIR/usr/lib/sdl3/"
 cp "$HERE/AppRun" "$APPDIR/AppRun"; chmod +x "$APPDIR/AppRun"
 cp "$HERE/asterwake.desktop" "$APPDIR/"
-rsvg-convert -w 256 -h 256 "$ROOT/android/images/logo.svg" -o "$APPDIR/asterwake.png"
+rsvg-convert -w 256 -h 256 "$ROOT/platform/android/images/logo.svg" -o "$APPDIR/asterwake.png"
 cp "$ROOT/LICENSE" "$APPDIR/" 2>/dev/null || true
-cp "$ROOT/linux/README.md" "$APPDIR/README.md"
-mkdir -p "$APPDIR/usr/share/asterwake"; cp "$ROOT/linux/tools/asterwake-governor" "$ROOT/linux/tools/install-governor-helper.sh" "$APPDIR/usr/share/asterwake/"
+cp "$ROOT/platform/linux/README.md" "$APPDIR/README.md"
+mkdir -p "$APPDIR/usr/share/asterwake"; cp "$ROOT/platform/linux/tools/asterwake-governor" "$ROOT/platform/linux/tools/install-governor-helper.sh" "$APPDIR/usr/share/asterwake/"
 # the source it was built from, for the launcher's "Prepare a game" (it downloads that exact tree for the packer): NX_SOURCE_URL is a repository that has the commit,
 # on GitHub or a Forgejo (both serve <url>/archive/<commit>.tar.gz)
 printf 'commit %s\nurl %s\nversion %s\nchain %s\nabi %s\n' "$(git -C "$ROOT" rev-parse HEAD)" "${NX_SOURCE_URL:-https://github.com/Link-248/asterwake}" "$VER" \
-  "$(sed -n 's/^#define DM_SHADERS_VERSION "\([0-9a-f]*\)".*/\1/p' "$ROOT/dm/versions.h")" \
-  "$(sed -n 's/^#define DM_LIBRARY_VERSION "\([0-9a-f]*\)".*/\1/p' "$ROOT/dm/versions.h")" > "$APPDIR/usr/share/asterwake/source"
+  "$(sed -n 's/^#define DM_SHADERS_VERSION "\([0-9a-f]*\)".*/\1/p' "$ROOT/versions.h")" \
+  "$(sed -n 's/^#define DM_LIBRARY_VERSION "\([0-9a-f]*\)".*/\1/p' "$ROOT/versions.h")" > "$APPDIR/usr/share/asterwake/source"
 cp "$HERE/launcher.py" "$HERE/steam_shortcut.py" "$APPDIR/usr/share/asterwake/"
 # The shared-font stand-ins, as the APK carries them (GameFonts.java, build.gradle nxExtFont): Noto Sans as standard.ttf and the button icons' nintendo_ext.ttf
 # (tools/make_ext_font.py, letters from the same Noto Sans; fontTools in a Python environment of its own under tools/). AppRun sets DM_FONT_DIR to them
 F="$APPDIR/usr/share/asterwake/fonts"; mkdir -p "$F"
-cp "$ROOT/dm/third_party/fonts/NotoSans-Regular-subset.ttf" "$F/standard.ttf"; cp "$ROOT/dm/third_party/fonts/OFL.txt" "$F/OFL.txt"
+cp "$ROOT/third_party/fonts/NotoSans-Regular-subset.ttf" "$F/standard.ttf"; cp "$ROOT/third_party/fonts/OFL.txt" "$F/OFL.txt"
 { [ -x "$TOOLS/pyenv/bin/python" ] || python3 -m venv "$TOOLS/pyenv"; } && "$TOOLS/pyenv/bin/python" -m pip -q install --only-binary :all: "fonttools==$FONTTOOLS_VERSION" || true
-"$TOOLS/pyenv/bin/python" "$ROOT/dm/tools/make_ext_font.py" "$F/nintendo_ext.ttf" "$ROOT/dm/third_party/fonts/NotoSans-Regular-subset.ttf" >/dev/null ||
+"$TOOLS/pyenv/bin/python" "$ROOT/tools/make_ext_font.py" "$F/nintendo_ext.ttf" "$ROOT/third_party/fonts/NotoSans-Regular-subset.ttf" >/dev/null ||
   { rm -f "$F/nintendo_ext.ttf"; echo "[RED] nintendo_ext.ttf not made (fontTools): button icons in game text will be drawn as '?'"; }
 
 # appimagetool runs here (x86_64); the runtime put in front of the image is the aarch64 one

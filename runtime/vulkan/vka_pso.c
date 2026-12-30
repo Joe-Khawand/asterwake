@@ -18,7 +18,7 @@
 #include "vka_partslive.h"
 #include "vka_partshdr.h"
 #include "vka_lowram.h"
-#include "base/generic/vk_prewarm_seed.h"   // the profile's seed list (titles/<id>/vk_prewarm.bin; prepare/survey/game.py seed): dm_vk_prewarm_seed, dm_vk_prewarm_seed_len (0: none)
+#include "base/vk_prewarm_seed.h"   // the profile's seed list (titles/<id>/vk_prewarm.bin; prepare/survey/game.py seed): dm_vk_prewarm_seed, dm_vk_prewarm_seed_len (0: none)
 #include "gpu/nvn_mtl.h"
 #include <stdlib.h>
 #include <string.h>

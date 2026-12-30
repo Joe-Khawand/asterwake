@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import launcher_src
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 REPO = Path(__file__).resolve().parents[2]
 WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
@@ -73,7 +74,7 @@ class PanelJvm(unittest.TestCase):
             c_src = Path(d) / 'grid.c'
             c_src.write_text(C_GRID)
             exe = Path(d) / 'grid'
-            subprocess.run([CC, '-std=c11', '-I', str(REPO / 'runtime/vulkan'), '-o', str(exe), str(c_src)], check=True, capture_output=True, text=True)
+            subprocess.run([CC, '-std=c11', *INCLUDES, '-I', str(REPO / 'runtime/vulkan'), '-o', str(exe), str(c_src)], check=True, capture_output=True, text=True)
             c = subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout
             jr, cr = rows(j), rows(c)
             self.assertEqual(len(jr), len(cr))

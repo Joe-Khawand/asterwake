@@ -1,7 +1,7 @@
 // Storage sizes of sparse (flag 0x20) 2D textures with the automatic block height, against the sizes of the pre-swizzled level data the games ship: Yoshi's Crafted World's
 // streamed DXT and BGRA8 textures (one level each) and Monster Hunter Rise's 1024×1024 ASTC 6×6 (48 GOBs wide, level 1 at 0x90000). A non-sparse texture keeps the automatic block height
 #include <stdio.h>
-#include "nvn/nvn_tex.h"
+#include "gpu/nvn_tex.h"
 
 static int g_n, g_fail;
 

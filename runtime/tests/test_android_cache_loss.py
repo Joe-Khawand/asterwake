@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 REPO = Path(__file__).resolve().parents[2]
 VK = REPO / 'runtime/vulkan'
@@ -308,7 +309,7 @@ int main(int argc, char **argv) {
             root = Path(d)
             src, binary = root / 'open.c', root / 'open'
             src.write_text(driver + opening + scheduling + cases)
-            subprocess.run([os.environ.get('CC', 'cc'), '-std=gnu11', '-Wall', '-Werror', '-I', VK,
+            subprocess.run([os.environ.get('CC', 'cc'), '-std=gnu11', '-Wall', '-Werror', *INCLUDES, '-I', VK,
                             '-I', REPO / 'third_party/vulkan-headers/include', src, '-pthread',
                             '-o', binary], check=True)
             for index, case in enumerate(('warm', 'new cache', 'driver rejects cached data',
@@ -328,7 +329,7 @@ int main(int argc, char **argv) {
             root = Path(d)
             src, binary = root / 'driver.c', root / 'driver'
             src.write_text(DRIVER + save + CASES)
-            subprocess.run([os.environ.get('CC', 'cc'), '-std=gnu11', '-Wall', '-Werror', '-I', VK,
+            subprocess.run([os.environ.get('CC', 'cc'), '-std=gnu11', '-Wall', '-Werror', *INCLUDES, '-I', VK,
                             src, '-o', binary], check=True)
             cases = ('healthy', 'loss before save', 'loss after query', 'loss after copy',
                      'driver loss on query', 'driver loss on copy', 'incomplete then success',

@@ -16,7 +16,7 @@ import io
 import json
 import mmap as _mmap
 import os as _os
-from pathlib import Path as _Path
+from pathlib import Path
 import shutil
 import stat as _stat
 import struct
@@ -122,7 +122,7 @@ def _resolve(path):
     parts = p.replace(_os.sep, '/').split('/') if _os.sep != '/' else p.split('/')   # Windows: abspath gives '\\'; the image is opened as 'C:/…/RomFS.img'
     for i, part in enumerate(parts):
         if part.lower().endswith('.zip.001') and parts[i+1:i+2] == ['romfs']:
-            first = _Path('/'.join(parts[:i + 1]))
+            first = Path('/'.join(parts[:i + 1]))
             if first.is_file():
                 import split_romfs
                 return split_romfs.load(first), '/'.join(parts[i+2:])
@@ -137,8 +137,8 @@ def _resolve(path):
 
 
 def source(extraction):
-    image = _Path(extraction) / 'RomFS.img'
-    return Path(image if image.is_file() else _Path(extraction) / 'RomFS')
+    image = Path(extraction) / 'RomFS.img'
+    return Path(image if image.is_file() else Path(extraction) / 'RomFS')
 
 
 _fd_ranges = {}
@@ -319,7 +319,7 @@ def walk(top, topdown=True, onerror=None, followlinks=False):
     yield from visit(top)
 
 
-class Path(type(_Path())):
+class Path(type(Path())):
     def stat(self, **kwargs): return stat(self, **kwargs)
     def exists(self, **kwargs): return exists(self)
     def is_dir(self, **kwargs): return isdir(self)

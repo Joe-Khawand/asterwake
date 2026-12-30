@@ -7,6 +7,7 @@ import sys
 import unittest
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'tools')]
 import advanced_switches as A
 
 VKA = REPO / 'runtime/vulkan'

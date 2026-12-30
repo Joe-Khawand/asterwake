@@ -9,7 +9,7 @@ The Android app prepares games on the phone. Its Java launcher starts a C game p
 Open an issue with the **Android bug report** form. It asks for what a problem is traced with: the phone, chip, RAM and Android version, the GPU driver (system or Turnip, and its version), the game's title ID and version, the app version, and the log of the run.
 
 - **The log.** Tap a game's ⋯ › **Share log** (that game's newest run), or Settings › **Share log**. After "The game stopped unexpectedly", the dialog's **Share log** also sends a short digest of the run. With `adb`, the logs are in `/sdcard/Android/data/<app>/files/logs/`; for a crash, add `adb logcat -d -b crash` ([platform/android/TESTING.md](platform/android/TESTING.md#7-send-the-log-back)).
-- **A summary.** `python3 scripts/log_digest.py <log, folder of logs or zip>` prints about 50-80 lines: the device and driver, the stage the run reached, the crash, the `[RED]` lines and the frame rate. It leaves out key-like lines.
+- **A summary.** `python3 tools/log_digest.py <log, folder of logs or zip>` prints about 50-80 lines: the device and driver, the stage the run reached, the crash, the `[RED]` lines and the frame rate. It leaves out key-like lines.
 - Look at what you attach before you attach it.
 
 Questions, ideas and reports that a game runs on your phone go in the **Question, idea or development topic** form.

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 
 VK = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
@@ -21,7 +22,7 @@ class LayerRefresh(unittest.TestCase):
             src.write_text(PRE + state + loader + RUN)
             dead = "-Wl,-dead_strip" if sys.platform == "darwin" else "-Wl,--gc-sections"
             subprocess.run(["cc", "-std=gnu11", "-pthread", "-ffunction-sections", dead,
-                            "-I", VK, src, VK / "vka_shlib.c", "-o", "refresh"], cwd=tmp, check=True)
+                            *INCLUDES, "-I", VK, src, VK / "vka_shlib.c", "-o", "refresh"], cwd=tmp, check=True)
             for case in ("rename", "allocation", "publish", "reject", "invalid", "race", "backoff"):
                 with self.subTest(case=case):
                     subprocess.run(["./refresh", case], cwd=tmp, check=True)

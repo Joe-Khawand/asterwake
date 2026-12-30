@@ -10,7 +10,7 @@ import re
 import unittest
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..'))
-TOOL_DIRS = ['scripts', 'prepare', 'titles', 'prepare/shaders']   # the tool folders the APK's tools.zip carries (app/build.gradle nxPackTools)
+TOOL_DIRS = ['titles', *(f'prepare/{d}' for d in ('formats', 'pack', 'rewrite', 'shaders', 'survey'))]   # the tool folders the APK's tools.zip carries (app/build.gradle nxPackTools)
 
 
 def imported_lz4_submodules():

@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 VK = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
 NVN = Path(__file__).resolve().parents[2] / 'runtime/nvn'
@@ -251,7 +252,7 @@ class SparseEvents(unittest.TestCase):
             src.write_text(fixture())
             exe = src.with_suffix("")
             for flags in (["-DDM_VK_GEOM_TRIAL=1"], ["-DDM_GENERIC_HOST=1"]):
-                subprocess.run(["cc", "-std=gnu11", "-O2", "-Werror", "-fsanitize=address,undefined", *flags, "-I", VK,
+                subprocess.run(["cc", "-std=gnu11", "-O2", "-Werror", "-fsanitize=address,undefined", *flags, *INCLUDES, "-I", VK,
                                 "-I", NVN, "-I", Path(__file__).resolve().parents[2] / 'runtime/gpu', src, "-o", exe], check=True)
                 for case in ("signal", "report", "add", "order", "virtual", "physical_wait", "physical_signal",
                              "queued", "later", "remap", "backlog", "missing_signal", "missing_wait", "last", "ordinary", "unplaced", "off"):

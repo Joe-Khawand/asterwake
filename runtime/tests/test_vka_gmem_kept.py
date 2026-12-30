@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 VK = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
 HEAD = r"""
@@ -54,7 +55,7 @@ class GmemKept(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             c, exe = Path(tmp) / "t.c", Path(tmp) / "t"
             c.write_text(HEAD + "uint64_t vka_mem_gen(void); uint64_t nvn_sparse_gen(void);\n" + body + MAIN)
-            subprocess.run(["cc", "-O1", "-w", "-std=gnu11", "-I", str(Path(__file__).resolve().parents[2] / 'runtime/nvn'), str(c), "-o", str(exe)], check=True)
+            subprocess.run(["cc", "-O1", "-w", "-std=gnu11", *INCLUDES, "-I", str(Path(__file__).resolve().parents[2] / 'runtime/nvn'), str(c), "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
 
 

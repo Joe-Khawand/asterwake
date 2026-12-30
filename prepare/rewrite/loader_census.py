@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # 
 def image(path):
     d = open(path, 'rb').read()
     if d[:4] != b'NSO0': return d, len(d)
-    import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import nso
+    import nso
     try: m = nso.load(d, path)
     except nso.Error as e: sys.exit(f'[RED] {e}')
     return bytes(m.image), m.text_end

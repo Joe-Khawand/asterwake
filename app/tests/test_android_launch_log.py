@@ -18,7 +18,7 @@ class LaunchLog(unittest.TestCase):
         self.assertEqual(len(writes), 2)
         # The game writes to the same log as the launcher. The Debug logs setting enables every group.
         dm = (ROOT / 'runtime/base/dm.h').read_text()
-        log = dm[dm.index('#define LOG(fmt,'):dm.index('#include "base/plat.h"')]
+        log = dm[dm.index('#define LOG(fmt,'):dm.index('#include "plat.h"')]
         account = (ROOT / 'runtime/services/hle_account.c').read_text()
         users = account[account.index('typedef struct { uint64_t v[2]; } Uid;'):account.index('static int user_index(')]
         users += account[account.index('__attribute__((weak)) int front_user_select('):account.index('// The users the game has open')]

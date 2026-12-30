@@ -47,9 +47,7 @@ def patches(g):
     f = g.dir / 'patches.py'
     if not f.is_file(): return {}
     sys.path.insert(0, str(REPO)); import prepare  # noqa: E702 (its folders)
-    tools = str(REPO / 'prepare')
-    try: return runpy.run_path(str(f))
-    finally: sys.path.remove(tools)
+    return runpy.run_path(str(f))
 
 
 def clean(s): return ''.join(' ' if c in '\t\n\\"' else c for c in s).strip()

@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+sys.path[:0] = [str(Path(__file__).resolve().parent)]   # other folders' tests import this one
 import launcher_src
 
 REPO = Path(__file__).resolve().parents[2]

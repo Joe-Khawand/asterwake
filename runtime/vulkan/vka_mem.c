@@ -24,7 +24,7 @@
 #include "vka_placesoon.h"
 #include "vka_gmem.h"
 #include "vka_lowram.h"
-#include "tests/memory_profile/game_profile.h"
+#include "game_profile.h"
 #include "base/dm.h"
 #include <errno.h>
 #include <limits.h>

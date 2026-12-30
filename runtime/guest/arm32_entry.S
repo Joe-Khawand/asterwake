@@ -6,7 +6,7 @@
 //   x27      = _arm32_dispatch_indirect                     x28 = g_guest32_base (4 GiB window)
 //   v0..v15  = guest q0..q15          v16..v31 = scratch    NZCV = guest CPSR N,Z,C,V
 #define __ASSEMBLER__ 1
-#include "arm32.h"
+#include "guest/arm32.h"
 
 .macro SAVE_GUEST
     stp w0,  w1,  [x19, #(ARM32_CTX_R_OFF + 0)]

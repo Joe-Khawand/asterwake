@@ -5,7 +5,7 @@
 #include "gpu/nvn_timestamp.h"
 #include "nvn/nvn_dirty.h"
 #include "gpu/nvn_deswizzle.h"
-#include "tests/memory_profile/game_profile.h"
+#include "game_profile.h"
 #include <assert.h>
 #include <stdatomic.h>
 

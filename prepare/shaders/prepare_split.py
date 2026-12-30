@@ -134,7 +134,7 @@ def prepared_dictionary(data):
 
 def search_tools():
     """A digest of the search itself: shader_split.py, this file and every module of the tools' folders they import, directly or not. A changed reader finds other shaders"""
-    folders = (HERE, Path(__file__).resolve().parents[2] / 'prepare', Path(__file__).resolve().parents[2] / 'titles')
+    folders = (HERE, *(d for d in sorted(HERE.parent.iterdir()) if d.is_dir() and d.name != 'tests'), HERE.parents[1] / 'titles')
     done, todo, h = {}, [Path(__file__).stem, 'shader_split'], hashlib.sha256(sys.version.encode())
     while todo:
         name = todo.pop()
@@ -329,7 +329,7 @@ def main():
                 try: split.main()
                 except nso.Error as e: split.red(str(e))
             else:
-                runpy.run_path(str(HERE.parents[2] / 'prepare/pack/split_android.py'), run_name='__main__')
+                runpy.run_path(str(HERE.parent / 'pack/split_android.py'), run_name='__main__')
             if source:
                 if source != split_romfs.shader_source(image, main.parent):
                     split.red('staged modules changed during shader split')

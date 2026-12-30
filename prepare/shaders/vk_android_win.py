@@ -11,6 +11,7 @@
 #                    (without it CR LF is read as LF and 0x1a ends the read) and os.pread is a locked lseek + read, as in prepare/formats/nup.py
 # Elsewhere (macOS, Linux) nothing is changed: this only runs vk_android_build.py. When vk_android_build.py changes for another reason, these belong in it.
 # Usage: as vk_android_build.py (vk_android_win.py --target vulkan <package dir> <output cache dir> [key... | @<file of keys>])
+from pathlib import Path
 import builtins, functools, io, os, runpy, subprocess, sys, tempfile, threading
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILD = os.path.join(HERE, 'vk_android_build.py')

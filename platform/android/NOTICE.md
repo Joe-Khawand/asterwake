@@ -255,7 +255,7 @@ and [control flow](../../prepare/shaders/dmsh_xlate_android/spirv-tools-flow.pat
 | Part and source | Version or revision | Terms | Text |
 |---|---|---|---|
 | [NVN declarations](../../runtime/gpu/nvn.h) | 53.105 | MIT | Here, NVN interface notice |
-| [deko3d](https://github.com/devkitPro/deko3d) image layout adapted in [nvn_tex.c](../../runtime/nvn/nvn_tex.c), [SDL](https://github.com/devkitPro/SDL) controller rotation adapted in [hle_hid.c](../../runtime/input/hle_hid.c) | snapshot, deko3d Copyright (C) 2018-2020 fincs | zlib | Here, zlib terms and credits |
+| [deko3d](https://github.com/devkitPro/deko3d) image layout adapted in [nvn_tex.c](../../runtime/gpu/nvn_tex.c), [SDL](https://github.com/devkitPro/SDL) controller rotation adapted in [hle_hid.c](../../runtime/input/hle_hid.c) | snapshot, deko3d Copyright (C) 2018-2020 fincs | zlib | Here, zlib terms and credits |
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers/tree/v1.4.363) including vk_video | 1.4.363 | Apache-2.0 option | `third_party/vulkan-headers/LICENSE.md` and `third_party/nlohmann/LICENSE.Apache-2.0` |
 | [libadrenotools](https://github.com/bylaws/libadrenotools) loader and hooks (`libnxadreno.so`, `libhook_impl.so`, `libmain_hook.so`), with Binder compatibility stub, and [liblinkernsbypass](https://github.com/bylaws/liblinkernsbypass) | 8ba23b42d7 / aa3975893d | BSD-2-Clause | `third_party/libadrenotools/LICENSE` for both |
 | [KGSL userspace interface](../../third_party/libadrenotools/src/hook/kgsl.h) | loader 8ba23b42d7 | GPL-2.0 WITH Linux-syscall-note | `third_party/astc/COPYING.GPL-2.0`, `kgsl/Linux-syscall-note` |

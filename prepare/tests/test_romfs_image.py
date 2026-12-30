@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 REPO = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('romfs_image', REPO / 'prepare/formats/romfs_image.py')
@@ -26,7 +27,7 @@ class Images(unittest.TestCase):
                           'if (argc != 2) return 2; romfs_img *m = romfs_image_open(argv[1]);\n'
                           'if (!m) return 1; romfs_image_close(m); return 0; }\n')
         cls.validator = root / 'validate'
-        subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-I', str(REPO / 'runtime'),
+        subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', *INCLUDES, '-I', str(REPO / 'runtime'),
                         str(source), '-o', str(cls.validator)], check=True)
 
     def setUp(self):

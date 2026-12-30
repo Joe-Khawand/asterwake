@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 DM = Path(__file__).resolve().parents[2]
 
@@ -69,7 +70,7 @@ int main(void) {
 """
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / 'storage'
-            subprocess.run(['cc', '-std=gnu11', '-D__ANDROID__', '-I', nvn, '-I', Path(__file__).resolve().parents[2] / 'runtime/gpu',
+            subprocess.run(['cc', '-std=gnu11', '-D__ANDROID__', *INCLUDES, '-I', nvn, '-I', Path(__file__).resolve().parents[2] / 'runtime/gpu',
                             '-I', DM/'third_party/vulkan-headers/include', '-x', 'c', '-', '-o', exe],
                            input=code, text=True, check=True)
             subprocess.run([exe], check=True)

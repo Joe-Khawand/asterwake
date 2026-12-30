@@ -14,6 +14,7 @@ from test_dmsh_maxwell_rules import signed
 from test_dmsh_value_memory import INITIAL, read
 from test_dmsh_value_vulkan import available, validated
 from test_vk_spv_module import assemble
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 VKA = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
 
@@ -75,7 +76,7 @@ native = unittest.skipUnless(shutil.which('clang') and shutil.which('spirv-as') 
 def compile_tool(work, text):
     (work / 'test.c').write_text(text)
     subprocess.run(['clang', '-O0', '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
-                    f'-I{VKA}', '-o', work / 'check', work / 'test.c'], check=True)
+                    *INCLUDES, f'-I{VKA}', '-o', work / 'check', work / 'test.c'], check=True)
     return work / 'check'
 
 

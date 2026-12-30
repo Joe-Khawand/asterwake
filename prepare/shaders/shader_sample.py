@@ -501,7 +501,6 @@ def main(argv=None):
     if n <= 0: print('sampled keep: switched off (DM_SHADER_SAMPLE=0)'); return EXIT_INELIGIBLE
     seed = a.seed if a.seed is not None else int(os.environ[SEED_ENV]) if os.environ.get(SEED_ENV, '').strip().isdigit() else None   # (None: stable_seed, so a stopped check resumes)
     os.environ['DM_GAME'] = a.game
-    the packer's interpreter has no 'game' on its path otherwise: 2026-11-16 phone test)
     import game as G
     import faulthandler
     stacks = open(Path(a.work) / 'stacks.txt', 'w')   # (its own file: the packer's stdout is not a file descriptor faulthandler can write to)

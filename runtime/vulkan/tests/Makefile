@@ -8,10 +8,12 @@ endif
 GAME_DIR = ../../../titles/$(GAME)
 GAME_H = ../../gen/$(GAME)/game_profile.h
 
-CFLAGS=-O1 -g -Wall -Wno-unused-function -I../../gpu -I$(dir $(GAME_H))
+INCLUDE = -I../.. -I../../..
+CLANG = clang $(INCLUDE)
+CFLAGS=-O1 -g -Wall -Wno-unused-function -I$(dir $(GAME_H))
 # Link the stub first so its per-image mtl_acquire_fence wins over the weak fallback in hle_nvn.c.
 GFX=renderer_stub.c t_host_stubs.c ../../guest/crash.c ../../guest/hle_bigstack.c ../../nvn/nvn_entry.S \
-    ../../nvn/nvn_capture.c ../../nvn/nvn_dirty.c ../../nvn/nvn_tex.c ../../nvn/nvn_thunks.S ../../gpu/nvn_deswizzle.c
+    ../../nvn/nvn_capture.c ../../nvn/nvn_dirty.c ../../gpu/nvn_tex.c ../../nvn/nvn_thunks.S ../../gpu/nvn_deswizzle.c
 GFX_H=$(wildcard ../../nvn/*.h ../../gpu/*.h ../../gpu/*.h) $(GAME_H)
 .DEFAULT_GOAL := t_nvn   # the profile header rule comes first, so keep the default goal as before
 $(GAME_H):
@@ -28,49 +30,49 @@ check_t_%: t_%
 run: $(RUN_TESTS)
 	@$(MAKE) --no-print-directory -j1 $(addprefix check_,$(RUN_TESTS))
 t_gfx_suspend t_nvn: %: %.c ../../nvn/hle_nvn.c $(GFX) $(GFX_H)
-	clang $(CFLAGS) -o $@ $(GFX) $< -framework CoreFoundation
+	$(CLANG) $(CFLAGS) -o $@ $(GFX) $< -framework CoreFoundation
 t_uprun: t_uprun.c ../vka_uprun.h
-	clang -O1 -g -Wall -Werror -Wno-parentheses -fsanitize=undefined -o $@ t_uprun.c
+	$(CLANG) -O1 -g -Wall -Werror -Wno-parentheses -fsanitize=undefined -o $@ t_uprun.c
 	./t_uprun
 t_upmt: t_upmt.c ../vka_upmt.h
-	clang -O1 -g -Wall -Werror -o $@ t_upmt.c
+	$(CLANG) -O1 -g -Wall -Werror -o $@ t_upmt.c
 t_indwatch: t_indwatch.c ../vka_indwatch.h
-	clang -O1 -g -Wall -Werror -I.. -o $@ t_indwatch.c
+	$(CLANG) -O1 -g -Wall -Werror -o $@ t_indwatch.c
 t_upjob: t_upjob.c ../vka_upmt.h ../../nvn/nvn_dirty.c ../../guest/crash.c ../../nvn/nvn_dirty.h $(GAME_H)
-	clang $(CFLAGS) -o $@ t_upjob.c ../../guest/crash.c ../../nvn/nvn_dirty.c
+	$(CLANG) $(CFLAGS) -o $@ t_upjob.c ../../guest/crash.c ../../nvn/nvn_dirty.c
 t_dirty_slots: t_dirty_slots.c ../../nvn/nvn_dirty.c ../../guest/crash.c ../../nvn/nvn_dirty.h $(GAME_H)
-	clang $(CFLAGS) -o $@ t_dirty_slots.c ../../guest/crash.c ../../nvn/nvn_dirty.c
+	$(CLANG) $(CFLAGS) -o $@ t_dirty_slots.c ../../guest/crash.c ../../nvn/nvn_dirty.c
 t_dirty_race: t_dirty_race.c ../../nvn/nvn_dirty.c ../../guest/crash.c ../../nvn/nvn_dirty.h $(GAME_H)
-	clang $(CFLAGS) -o $@ t_dirty_race.c ../../guest/crash.c
+	$(CLANG) $(CFLAGS) -o $@ t_dirty_race.c ../../guest/crash.c
 t_remap_probe: t_remap_probe.c ../vka_remap_probe.h
-	clang $(CFLAGS) -I../../../third_party/vulkan-headers/include -o $@ t_remap_probe.c
+	$(CLANG) $(CFLAGS) -I../../../third_party/vulkan-headers/include -o $@ t_remap_probe.c
 t_dirty_maps: t_dirty_maps.c ../../nvn/nvn_dirty.c ../../guest/crash.c ../../nvn/nvn_dirty.h ../vka_mapbudget.h $(GAME_H)
-	clang $(CFLAGS) -o $@ t_dirty_maps.c ../../guest/crash.c
+	$(CLANG) $(CFLAGS) -o $@ t_dirty_maps.c ../../guest/crash.c
 t_dirty_mpfail: t_dirty_mpfail.c ../../nvn/nvn_dirty.c ../../guest/crash.c ../../nvn/nvn_dirty.h $(GAME_H)
-	clang $(CFLAGS) -o $@ t_dirty_mpfail.c ../../guest/crash.c
+	$(CLANG) $(CFLAGS) -o $@ t_dirty_mpfail.c ../../guest/crash.c
 t_dirty_init: t_dirty_init.c ../../nvn/nvn_dirty.c ../../guest/crash.c ../../nvn/nvn_dirty.h $(GAME_H)
-	clang $(CFLAGS) -o $@ t_dirty_init.c ../../guest/crash.c ../../nvn/nvn_dirty.c
+	$(CLANG) $(CFLAGS) -o $@ t_dirty_init.c ../../guest/crash.c ../../nvn/nvn_dirty.c
 t_dirty_init_tsan: t_dirty_init.c ../../nvn/nvn_dirty.c ../../guest/crash.c ../../nvn/nvn_dirty.h $(GAME_H)
-	clang $(CFLAGS) -fsanitize=thread -o $@ t_dirty_init.c ../../guest/crash.c ../../nvn/nvn_dirty.c
+	$(CLANG) $(CFLAGS) -fsanitize=thread -o $@ t_dirty_init.c ../../guest/crash.c ../../nvn/nvn_dirty.c
 .PHONY: tsan-dirty-init
 tsan-dirty-init: t_dirty_init_tsan
 	TSAN_OPTIONS=halt_on_error=1:abort_on_error=0 ./t_dirty_init_tsan   # exit, not abort: the crash handler this test installs would report the abort
 t_dirty_hold: t_dirty_hold.c ../../nvn/nvn_dirty.c ../../guest/crash.c ../../nvn/nvn_dirty.h $(GAME_H)
-	clang $(CFLAGS) -o $@ t_dirty_hold.c ../../guest/crash.c
+	$(CLANG) $(CFLAGS) -o $@ t_dirty_hold.c ../../guest/crash.c
 t_dirty_retire_race: t_dirty_retire_race.c ../../nvn/nvn_dirty.c ../../guest/crash.c ../../nvn/nvn_dirty.h $(GAME_H)
-	clang $(CFLAGS) -o $@ t_dirty_retire_race.c ../../guest/crash.c
-t_sparse_layout: t_sparse_layout.c ../../nvn/nvn_tex.c ../../nvn/nvn_tex.h
-	clang $(CFLAGS) -o $@ t_sparse_layout.c ../../nvn/nvn_tex.c
-t_tex_layout: t_tex_layout.c ../../nvn/nvn_tex.c ../../nvn/nvn_tex.h
-	clang -O1 -Wall -o $@ t_tex_layout.c ../../nvn/nvn_tex.c
+	$(CLANG) $(CFLAGS) -o $@ t_dirty_retire_race.c ../../guest/crash.c
+t_sparse_layout: t_sparse_layout.c ../../gpu/nvn_tex.c ../../gpu/nvn_tex.h
+	$(CLANG) $(CFLAGS) -o $@ t_sparse_layout.c ../../gpu/nvn_tex.c
+t_tex_layout: t_tex_layout.c ../../gpu/nvn_tex.c ../../gpu/nvn_tex.h
+	$(CLANG) -O1 -Wall -o $@ t_tex_layout.c ../../gpu/nvn_tex.c
 t_hmap: t_hmap.c ../../gpu/nvn_hmap.h
-	clang -O1 -Wall -o $@ t_hmap.c
+	$(CLANG) -O1 -Wall -o $@ t_hmap.c
 t_pace: t_pace.c ../../nvn/nvn_pace.h
-	clang -O1 -Wall -o $@ t_pace.c
+	$(CLANG) -O1 -Wall -o $@ t_pace.c
 t_timestamp: t_timestamp.c ../../gpu/nvn_timestamp.h
-	$(CC) -std=c11 -O2 -g -Wall -Wextra -Werror -o $@ $<
+	$(CC) $(INCLUDE) -std=c11 -O2 -g -Wall -Wextra -Werror -o $@ $<
 t_fstep: t_fstep.c ../../nvn/nvn_fstep.h
-	clang -O1 -Wall -o $@ t_fstep.c
+	$(CLANG) -O1 -Wall -o $@ t_fstep.c
 .PHONY: thermal-tsan
 thermal-tsan: 
 .PHONY: perf-order-cpu
@@ -78,13 +80,13 @@ perf-order-cpu:
 .PHONY: perf-order-tsan
 perf-order-tsan: 
 t_capture: t_capture.c ../../nvn/nvn_capture.c ../../nvn/nvn_capture.h ../../gpu/nvn_obj.h
-	clang $(CFLAGS) -o $@ t_capture.c ../../nvn/nvn_capture.c
+	$(CLANG) $(CFLAGS) -o $@ t_capture.c ../../nvn/nvn_capture.c
 .PHONY: check_t_capture
 check_t_capture: t_capture
 	./t_capture
 # The depth bounds resolver (nvn_dbnd.h) the Vulkan replay takes: off, bounds to test, bounds no stored depth meets
 t_depth_bounds: t_depth_bounds.c ../nvn_dbnd.h
-	clang $(CFLAGS) -o $@ t_depth_bounds.c
+	$(CLANG) $(CFLAGS) -o $@ t_depth_bounds.c
 .PHONY: check_t_depth_bounds
 check_t_depth_bounds: t_depth_bounds
 	./t_depth_bounds

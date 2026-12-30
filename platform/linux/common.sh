@@ -3,6 +3,6 @@
 # container's root, so there the container runs as root (its files are the caller's; -u <uid>:<gid> could not write to /src); otherwise it runs as the caller
 # (rootless Podman called as docker says so in another field of its info)
 NX_IMG=${NX_CROSS_IMAGE:-nx-linux-cross:24.04}
-docker image inspect "$NX_IMG" >/dev/null 2>&1 || docker build -q -t "$NX_IMG" "$ROOT/linux" >/dev/null
+docker image inspect "$NX_IMG" >/dev/null 2>&1 || docker build -q -t "$NX_IMG" "$ROOT/platform/linux" >/dev/null
 if docker info -f '{{.SecurityOptions}}' 2>/dev/null | grep -q rootless || [ "$(docker info -f '{{.Host.Security.Rootless}}' 2>/dev/null)" = true ]; then NX_USER=0:0; else NX_USER=$(id -u):$(id -g); fi
 nx_run() { docker run --rm -u "$NX_USER" -v "$ROOT":/src -w /src "$NX_IMG" sh -c "$1"; }

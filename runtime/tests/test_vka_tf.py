@@ -6,6 +6,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 VKA = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
 VERTEX = '''
@@ -170,7 +171,7 @@ class TransformFeedback(unittest.TestCase):
     def build_driver(d):
         (d / 'driver.c').write_text(DRIVER)
         nvn = Path(__file__).resolve().parents[2] / 'runtime/nvn'
-        subprocess.run(['cc', '-std=gnu11', '-I', VKA, '-I', Path(__file__).resolve().parents[2] / 'runtime/gpu', nvn / 'nvn_capture.c',
+        subprocess.run(['cc', '-std=gnu11', *INCLUDES, '-I', VKA, '-I', Path(__file__).resolve().parents[2] / 'runtime/gpu', nvn / 'nvn_capture.c',
                         VKA / 'vka_tf_spv.c', VKA / 'vka_tf.c', d / 'driver.c',
                         '-o', d / 'rewrite'], check=True)
 

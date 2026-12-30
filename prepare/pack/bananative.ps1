@@ -1,18 +1,18 @@
-# Banana Native's packer on Windows: scripts\bananative.bat runs this. The same commands as prepare/pack/bananative.command on macOS:
+# Banana Native's packer on Windows: prepare\pack\bananative.bat runs this. The same commands as prepare/pack/bananative.command on macOS:
 # on first use it finds a working environment (platform/android/environment.yml: Python 3.14 with Tk, Capstone 5, lz4, zbic, spirv-val, the .NET 10 runtime) or makes one:
 # it downloads micromamba (github.com/mamba-org/micromamba-releases) when there is none on PATH, and the packages from conda-forge, about 400 MB in all,
 # into <folder>\bananative\ (asked once). The environment's path is remembered in .bananative-env in the repository (not committed). Usage:
-#   scripts\bananative.bat                       the window
-#   scripts\bananative.bat pack <game> [...]     prepare/pack/pack_android.py <game folder | .nup file> [its options]
-#   scripts\bananative.bat check                 check the environment's tools
-#   scripts\bananative.bat setup [<folder>]      make (or remake) the environment in <folder>\bananative\
-#   scripts\bananative.bat python [...]          the environment's Python, set up as for the packer
+#   prepare\pack\bananative.bat                       the window
+#   prepare\pack\bananative.bat pack <game> [...]     prepare/pack/pack_android.py <game folder | .nup file> [its options]
+#   prepare\pack\bananative.bat check                 check the environment's tools
+#   prepare\pack\bananative.bat setup [<folder>]      make (or remake) the environment in <folder>\bananative\
+#   prepare\pack\bananative.bat python [...]          the environment's Python, set up as for the packer
 # Environment: BANANATIVE_ENV names the environment to use (the prefix of a conda environment made from platform/android/environment.yml).
 $ErrorActionPreference = 'Stop'
-$Repo = Split-Path -Parent $PSScriptRoot
+$Repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $Conf = Join-Path $Repo '.bananative-env'
-$Yml = Join-Path $Repo 'android\environment.yml'
-$Check = Join-Path $Repo 'scripts\bananative_env.py'
+$Yml = Join-Path $Repo 'platform\android\environment.yml'
+$Check = Join-Path $Repo 'prepare\pack\bananative_env.py'
 
 function Say([string]$m) { [Console]::Error.WriteLine($m) }
 function Die([string]$m) { Say "[RED] $m"; exit 1 }
@@ -66,7 +66,7 @@ function Invoke-Setup([string]$folder) {   # make the environment in <folder>\ba
     New-Item -ItemType Directory -Force $base | Out-Null
     $mm = Get-Micromamba $base
     $envDir = Join-Path $base 'env'
-    Say "making the environment $envDir from android\environment.yml (a few minutes)"
+    Say "making the environment $envDir from'platform\android\environment.yml'(a few minutes)"
     $env:MAMBA_ROOT_PREFIX = Join-Path $base 'mamba'; $env:PIP_CACHE_DIR = Join-Path $base 'mamba\pip'
     & $mm create -y -p $envDir -f $Yml | Out-Host
     if ($LASTEXITCODE -ne 0) { Die 'micromamba create failed' }
@@ -94,8 +94,8 @@ $env:PATH = (@($envDir, (Join-Path $envDir 'Library\bin'), (Join-Path $envDir 'S
 $dn = Join-Path $envDir 'dotnet'
 if (Test-Path $dn) { $env:DOTNET_ROOT = $dn }
 switch ($cmd) {
-    'gui' { & $py (Join-Path $Repo 'scripts\pack_gui.py') @rest }
-    'pack' { & $py (Join-Path $Repo 'scripts\pack_android.py') @rest }
+    'gui' { & $py (Join-Path $Repo 'prepare\pack\pack_gui.py') @rest }
+    'pack' { & $py (Join-Path $Repo 'prepare\pack\pack_android.py') @rest }
     'check' { & $py $Check }
     'python' { & $py @rest }
     default { Die "unknown command $cmd (gui, pack, check, setup, python)" }

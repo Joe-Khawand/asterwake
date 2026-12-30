@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Generate the calls from a 32-bit game's code into the host: arm32_thunks.py <out.h> | --list
 
-Every host function (HLE*, NVN* in runtime and runtime) gets the name a 32-bit SDK gives it and a thunk that fetches the arguments from where the 32-bit calling convention
+Every host function (HLE*, NVN* in runtime) gets the name a 32-bit SDK gives it and a thunk that fetches the arguments from where the 32-bit calling convention
 (AAPCS32, hard float) puts them and calls the function with its own C types. One thunk per combination of argument kinds. The names and most kinds come from nxnative's
-gen_arm32_bridges.py. A function this file cannot place stops it: it needs a hand-written call in runtime/guest/arm32_custom.c (CUSTOM) or a reason to be left to the SDK (LEFT).
+arm32_types.py. A function this file cannot place stops it: it needs a hand-written call in runtime/guest/arm32_custom.c (CUSTOM) or a reason to be left to the SDK (LEFT).
 
 Kinds: i / s 32-bit value; u / n 32-bit value the host takes as an unsigned / signed 64-bit one (size_t, ptrdiff_t); l 64-bit value; f d float, double; P pointer;
 Z pointer to a size_t the host writes; Q pointer to a pointer or handle the host reads and writes; H X a file handle, X closes it; A<n> array of pointers the host reads, its length
@@ -13,9 +13,9 @@ O<n> is an object that holds pointers or sizes, so that the host's 64-bit layout
 good (OBJECTS, arm32_object() in arm32_bridge.c)."""
 import itertools, pathlib, re, sys
 
-from gen_arm32_bridges import classify_param, classify_ret, parse_mangled_params, split_mangled_head_tail
+from arm32_types import classify_param, classify_ret, parse_mangled_params, split_mangled_head_tail
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = pathlib.Path(__file__).resolve().parents[2]
 HOST_TYPE = dict(i='uint32_t', s='int32_t', u='uint64_t', n='int64_t', l='uint64_t', f='float', d='double', P='void *', Z='void *', Q='void *', A='void *', C='void *', O='void *', G='void *', H='uint64_t', X='uint64_t')
 RET_TYPE = dict(v='void', i='uint32_t', l='uint64_t', f='float', d='double', P='void *', S='const char *', R='uint64_t', b='uint8_t', h='uint16_t', B='int8_t', W='int16_t')
 WIDE = re.compile(r'\b(size_t|uintptr_t|uint64_t|unsigned long)\b')
@@ -80,26 +80,25 @@ def declarations():
     """(kind, host name, result type, parameters, file) of every host function; for an alias the result type is its target."""
     head = re.compile(r'(?m)^[ \t]*(HLE_FORCE_ALIAS|HLE_FORCE_BIG|HLE_FORCE|HLE|NVN_NOPROTO|NVN)\(')
     naked = set()
-    for root in ('runtime', 'runtime'):
-        for f in sorted((REPO / root).rglob('*.[cm]')):
-            if 'tests' in f.parts or 'gen' in f.parts: continue
-            text = f.read_text(errors='replace')
-            source, text = text, re.sub(r'(?m)^#define(?:[^\n]*\\\n)*[^\n]*$', '', text) + '\n'.join(macro_uses(text))
-            naked.update(re.findall(r'(\w+)\([^()\n]*\)\s*__attribute__\(\(naked', source))
-            for m in head.finditer(text):
-                a = split_args(balanced(text, m.end() - 1))
-                kind = m[1]
-                if kind.startswith('NVN'): yield kind, a[0], a[1], a[2:], f.name
+    for f in sorted((REPO / 'runtime').rglob('*.c')):
+        if 'tests' in f.parts or 'gen' in f.parts: continue
+        text = f.read_text(errors='replace')
+        source, text = text, re.sub(r'(?m)^#define(?:[^\n]*\\\n)*[^\n]*$', '', text) + '\n'.join(macro_uses(text))
+        naked.update(re.findall(r'(\w+)\([^()\n]*\)\s*__attribute__\(\(naked', source))
+        for m in head.finditer(text):
+            a = split_args(balanced(text, m.end() - 1))
+            kind = m[1]
+            if kind.startswith('NVN'): yield kind, a[0], a[1], a[2:], f.name
+            else:
+                name = ''.join(re.findall(r'"([^"]*)"', a[0]))
+                if kind == 'HLE_FORCE_ALIAS': yield kind, name, a[1].strip('"'), [], f.name
+                elif kind == 'HLE': yield kind, name, a[1], a[3:], f.name
                 else:
-                    name = ''.join(re.findall(r'"([^"]*)"', a[0]))
-                    if kind == 'HLE_FORCE_ALIAS': yield kind, name, a[1].strip('"'), [], f.name
-                    elif kind == 'HLE': yield kind, name, a[1], a[3:], f.name
-                    else:
-                        if a[3] in naked and name not in CUSTOM: raise SystemExit(f'arm32_thunks: {name} ({f.name}) is written in assembly for 64-bit callers: it needs a CUSTOM')
-                        yield kind, name, a[2], a[4:], f.name
-            if f.name == 'hle_nvn.c':
-                nops = re.search(r'static const char \*const g_nops\[\]\s*=\s*\{([^}]+)\}', source)
-                for n in re.findall(r'"(nvn\w+)"', nops[1]) if nops else []: yield 'NVN', n, 'void', [], f.name
+                    if a[3] in naked and name not in CUSTOM: raise SystemExit(f'arm32_thunks: {name} ({f.name}) is written in assembly for 64-bit callers: it needs a CUSTOM')
+                    yield kind, name, a[2], a[4:], f.name
+        if f.name == 'hle_nvn.c':
+            nops = re.search(r'static const char \*const g_nops\[\]\s*=\s*\{([^}]+)\}', source)
+            for n in re.findall(r'"(nvn\w+)"', nops[1]) if nops else []: yield 'NVN', n, 'void', [], f.name
 
 
 def result_kind(ret, name):

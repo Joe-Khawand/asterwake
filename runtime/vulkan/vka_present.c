@@ -17,7 +17,7 @@
 #include "vka_present_fsr.h"
 #include "vka_present_scale.h"
 #if __has_include("game_profile.h")
-#include "tests/memory_profile/game_profile.h"
+#include "game_profile.h"
 #endif
 #include "vka_present_fit.h"
 #include "vka_present_handoff.h"

@@ -19,6 +19,7 @@ HERE = Path(__file__).resolve().parent
 VK = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'prepare/tests'))
 import spv_mesh_run as spv  # noqa: E402
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 
 def section(s, start, end):
@@ -34,7 +35,7 @@ def build(d):
     (d / 'compile.inc').write_text(section(pso, 'typedef struct {\n    VkPipeline p;', 'static cs_result cs_create('))
     (d / 'module.inc').write_text(section(shader, 'static VkShaderModule spv_module_(', '// An instanced variant'))
     exe = d / 'compute'
-    subprocess.run(['cc', '-std=gnu11', '-Wall', '-Werror', '-Wno-unused-function', '-pthread', '-I', VK, '-I', d,
+    subprocess.run(['cc', '-std=gnu11', '-Wall', '-Werror', '-Wno-unused-function', '-pthread', *INCLUDES, '-I', VK, '-I', d,
                     Path(__file__).resolve().parents[2] / 'runtime/vulkan/tests/vk_compute_lanes.c', VK / 'vka_memu_spv.c', VK / 'vka_spvpatch.c', VK / 'vka_spv_bcast.c', '-o', exe], check=True)
     return exe
 
@@ -50,7 +51,7 @@ def build_device(d):
             for name in ('vulkan', 'vk_video'):  # leave the system headers to the host
                 (d / name).symlink_to(inc / name)
             break
-    subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-I', d, Path(__file__).resolve().parents[2] / 'runtime/vulkan/tests/vk_compute_run.c', '-ldl', '-o', exe], check=True)
+    subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', *INCLUDES, '-I', d, Path(__file__).resolve().parents[2] / 'runtime/vulkan/tests/vk_compute_run.c', '-ldl', '-o', exe], check=True)
     return exe
 
 

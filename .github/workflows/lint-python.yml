@@ -1,4 +1,4 @@
-# Python lint over prepare/pack/ and the tools under /: ruff (lint rules for bugs, never formatting), configured in pyproject.toml.
+# Python lint: ruff (lint rules for bugs, never formatting), configured in pyproject.toml.
 # A ratchet: the findings the code had when this came in are in tools/lint_python_baseline.tsv, so the job fails only on a new finding, and on a fixed one still
 # listed there (`python3 tools/lint_python.py --update` shrinks it). On a pull request the baseline may not grow over the base branch's either.
 # The tool versions are pinned in .github/requirements/lint.txt; docs/development.md has the commands.

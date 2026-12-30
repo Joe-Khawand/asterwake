@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'tools')]
 import advanced_fix  # noqa: E402
 import advanced_switches  # noqa: E402
 

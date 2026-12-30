@@ -49,7 +49,7 @@ Linux stubs out H.264, AAC and motion sensors in `platform/linux/shim/shim_media
 Build the ARM64 host with Docker on x86_64 or ARM64. The [AppImage packaging step](#appimage) runs on x86_64 Linux.
 On first use, `platform/linux/common.sh` builds the Ubuntu 24.04 image with clang, lld and the ARM64 libraries. With rootless
 Docker or rootless Podman running as `docker`, the container runs as root so its output belongs to the calling user.
-The build uses SDL3 from `linux/sysroot/{include/SDL3,lib/libSDL3.so}` if you copied it from the target system.
+The build uses SDL3 from `platform/linux/sysroot/{include/SDL3,lib/libSDL3.so}` if you copied it from the target system.
 Otherwise `platform/linux/build-sdl3.sh` builds SDL3 from source (git tag `release-3.4.2`). The first build takes a few minutes.
 
 The handheld needs glibc 2.39 or newer, libSDL3, libxcb, libdrm, libwayland-client, libz and a Vulkan driver with
@@ -135,7 +135,7 @@ Build on x86-64 Linux with Docker, Git, curl, Python 3 with venv and `rsvg-conve
 sh platform/linux/appimage/build-appimage.sh 0400C3F00006E000 040074A01BF12000
 ```
 
-The output is `linux/build/appimage/Asterwake-<version>-aarch64.AppImage`. Without arguments the script uses the hosts under `linux/build`, or Mario Kart World if there are none. The launcher needs access to the source commit recorded at build time to prepare games.
+The output is `platform/linux/build/appimage/Asterwake-<version>-aarch64.AppImage`. Without arguments the script uses the hosts under `platform/linux/build`, or Mario Kart World if there are none. The launcher needs access to the source commit recorded at build time to prepare games.
 
 The host looks for `shaders/v-<DM_SHADERS_VERSION>/dmsh_vk.lib` in the pack. It can use an older shader library for the same game when `DM_LIBRARY_VERSION` matches. The AppImage launcher compares the shader path in `pack.tsv` with its own version and can ask you to **Prepare again**. See [Versions](../android/SHADERS.md#versions).
 

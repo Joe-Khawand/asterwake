@@ -34,7 +34,7 @@ Search the [symptom index](symptoms.md), then use the [debugging recipes](05-deb
 
 ## Continuous integration
 
-See the [test workflow](../../.github/workflows/tests.yml) and the [C](../../.github/workflows/lint-c.yml) and [Python](../../.github/workflows/lint-python.yml) lint jobs. Device checks are separate.
+See the [test workflow](../../.github/workflows/tests.yml) and the [Python lint job](../../.github/workflows/lint-python.yml). Device checks are separate.
 
 ## 7. Before you open a pull request
 

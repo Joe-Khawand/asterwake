@@ -225,7 +225,7 @@ class PhoneBuild(unittest.TestCase):
     def test_packaged_default_and_override(self):
         root = Path(__file__).resolve().parents[2]
         gradle = (root / 'app/build.gradle').read_text()
-        targets = next(line for line in gradle.splitlines() if 'targets(*' in line)
+        targets = next(line for line in gradle.splitlines() if 'targets(' in line)
         self.assertIn("'unoodle'", targets)
         host = (root / 'platform/android/host/CMakeLists.txt').read_text()
         self.assertIn('add_subdirectory(${TP}/ooz', host)

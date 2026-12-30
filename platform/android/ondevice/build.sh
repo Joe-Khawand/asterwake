@@ -55,7 +55,7 @@ $=CC $EXT -o $SP/lz4/_version.$SFX $L/lz4/_version.c $L/lz4libs/lz4.c $L/lz4libs
 $=CC $EXT -o $SP/lz4/block/_block.$SFX $L/lz4/block/_block.c $L/lz4libs/lz4.c $L/lz4libs/lz4hc.c
 # Optional SPIR-V accelerator. Its source digest must match vk_android_spv.py.
 WORDS_HASH=$(shasum -a 256 $HERE/spv_words.c | cut -d' ' -f1)
-$=CC $HERE/spv_words.c $EXT -DNDEBUG -Wall -Wextra -Werror -DDMSH_SPV_SOURCE=\"$WORDS_HASH\" -ffile-prefix-map=$P=python -ffile-prefix-map=$HERE/../..=. -Wl,-z,defs -o $SP/_dmsh_spv.$SFX
+$=CC $HERE/spv_words.c $EXT -DNDEBUG -Wall -Wextra -Werror -DDMSH_SPV_SOURCE=\"$WORDS_HASH\" -ffile-prefix-map=$P=python -ffile-prefix-map=$HERE/../../..=. -Wl,-z,defs -o $SP/_dmsh_spv.$SFX
 # libnxpack.so (dm_pack.c: the C entry and the JNI one, class dev.nxnative.android.PackNative) and the test runner
 cp $P/lib/libpython3.14.so $S/lib/
 $=CC -shared -fPIC -O2 -Wall -I$INC -o $S/lib/libnxpack.so $HERE/dm_pack.c -L$P/lib -lpython3.14 -Wl,-z,max-page-size=16384
@@ -67,25 +67,25 @@ if [[ $WHAT == all || $WHAT == python || $WHAT == zbic ]]; then
   # modules, which nso.py loads through ctypes by its bare name, as vk_android_build.py does libdmsh_xlate.so. An earlier stage's GPLv2 zbic package goes.
   [ -d $S/lib ] || { echo "[RED] $S has no lib/: run build.sh $W python first"; exit 1; }
   rm -rf $S/python/lib/python3.14/site-packages/zbic.*(N) $S/python/lib/python3.14/site-packages/zbic-*.dist-info(N)
-  sh $HERE/../../dm/third_party/zstd-zbic/build.sh $S/lib/libzbicdec.so $=CC -Wall
+  sh $HERE/../../../third_party/zstd-zbic/build.sh $S/lib/libzbicdec.so $=CC -Wall
   $BIN/llvm-strip --strip-debug $S/lib/libzbicdec.so
   if grep -qaF "$HOME" $S/lib/libzbicdec.so; then echo "[RED] $S/lib/libzbicdec.so names this machine's home folder"; exit 1; fi
   # libcra.so (prepare/formats/cra_unscramble.c): the unscramble of Camelot's archive (Mario Tennis Fever), which cra.py loads through ctypes by its bare name;
   # the phone's split runs in one process, where the Python loop was most of its time
-  $=CC -shared -fPIC -O2 -Wall -Werror -ffile-prefix-map=$HERE/../..=. -Wl,-soname,libcra.so -Wl,-z,max-page-size=16384 -o $S/lib/libcra.so $HERE/../../dm/gfx/tools/cra_unscramble.c
+  $=CC -shared -fPIC -O2 -Wall -Werror -ffile-prefix-map=$HERE/../../..=. -Wl,-soname,libcra.so -Wl,-z,max-page-size=16384 -o $S/lib/libcra.so $HERE/../../../prepare/formats/cra_unscramble.c
   $BIN/llvm-strip --strip-debug $S/lib/libcra.so
   if grep -qaF "$HOME" $S/lib/libcra.so; then echo "[RED] $S/lib/libcra.so names this machine's home folder"; exit 1; fi
   # libnxaes.so: AES-256 ECB for uepak.py, loaded through ctypes.
-  $=CC -shared -fPIC -O2 -Wall -Werror -march=armv8-a+crypto -ffile-prefix-map=$HERE/../..=. -Wl,-soname,libnxaes.so -Wl,-z,max-page-size=16384 -o $S/lib/libnxaes.so $HERE/../../dm/gfx/tools/aes_ecb.c
+  $=CC -shared -fPIC -O2 -Wall -Werror -march=armv8-a+crypto -ffile-prefix-map=$HERE/../../..=. -Wl,-soname,libnxaes.so -Wl,-z,max-page-size=16384 -o $S/lib/libnxaes.so $HERE/../../../prepare/formats/aes_ecb.c
   $BIN/llvm-strip --strip-debug $S/lib/libnxaes.so
   if grep -qaF "$HOME" $S/lib/libnxaes.so; then echo "[RED] $S/lib/libnxaes.so names this machine's home folder"; exit 1; fi
 fi
 if [[ $WHAT == all || $WHAT == tools ]]; then
   [ -d $S/lib ] || { echo "[RED] $S has no lib/: run build.sh $W python first"; exit 1; }
-  G=$HERE/../../dm/gfx/tools/dmsh_xlate_android
+  G=$HERE/../../../prepare/shaders/dmsh_xlate_android
   zsh $G/build.sh $W/xlate lib > $W/xlate.log 2>&1 || { tail -20 $W/xlate.log; echo "[RED] the translator did not build (log: $W/xlate.log)"; exit 1; }
   zsh $G/build_spirv_tools.sh $W/spvtools > $W/spvtools.log 2>&1 || { tail -20 $W/spvtools.log; echo "[RED] SPIRV-Tools did not build (log: $W/spvtools.log)"; exit 1; }
   cp $W/xlate/lib/libdmsh_xlate.so $W/spvtools/libSPIRV-Tools-shared.so $S/lib/
-  python3 $HERE/../../dm/gfx/tools/xlate_tree.py --check-lib $S/lib/libdmsh_xlate.so || exit 1   # built from this tree (build.gradle checks it again at every APK build)
+  python3 $HERE/../../../prepare/shaders/xlate_tree.py --check-lib $S/lib/libdmsh_xlate.so || exit 1   # built from this tree (build.gradle checks it again at every APK build)
 fi
 du -sh $S/lib/* $S/python $S/bin/*

@@ -1,6 +1,7 @@
 # Descriptor indices that vary within a draw get NonUniform in a Vulkan game's shaders (runtime/vulkan/vka_guestnu.h): the result stays valid SPIR-V and only those are marked
 import pathlib, shutil, subprocess, tempfile, unittest
-ROOT = Path(__file__).resolve().parents[2]
+INCLUDES = [f'-I{pathlib.Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 TOOLS = [shutil.which(t) for t in ('glslangValidator', 'spirv-val', 'spirv-dis', 'cc')]
 VERT = '''#version 450
 layout(set=0,binding=0) uniform B { vec4 m[64]; } pos[4];
@@ -17,7 +18,7 @@ class GuestNonUniform(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory(); cls.d = pathlib.Path(cls.tmp.name)
-        subprocess.run([TOOLS[3], '-Wall', '-Werror', '-fsanitize=address,undefined', '-o', cls.d / 't', ROOT / 'runtime/vulkan/tests/t_guest_nonuniform.c'], check=True)
+        subprocess.run([TOOLS[3], '-Wall', '-Werror', '-fsanitize=address,undefined', *INCLUDES, '-o', cls.d / 't', ROOT / 'runtime/vulkan/tests/t_guest_nonuniform.c'], check=True)
 
     @classmethod
     def tearDownClass(cls): cls.tmp.cleanup()

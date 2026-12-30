@@ -11,7 +11,7 @@
 #include "companion_panel.h"
 #include "drmlease.h"
 #include "extras/companion.h"
-#include "tests/memory_profile/game_profile.h"
+#include "game_profile.h"
 
 #include <SDL3/SDL_power.h>
 #include <dslease.h>

@@ -14,7 +14,7 @@ and Xenoblade Chronicles 3 2.2.1. Their different code generation is explicit.
 """
 from dataclasses import dataclass
 import struct
-
+import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2])); import prepare  # noqa: E702 (its folders)
 from loader_census import adrp, got_values, ldr64

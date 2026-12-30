@@ -124,7 +124,6 @@ runtime vulkan>nvn nvn_dirty_unhold
 runtime vulkan>nvn nvn_dpool_base
 runtime vulkan>nvn nvn_dpool_base_set
 runtime vulkan>nvn nvn_flushed
-runtime vulkan>nvn nvn_fmt_bpb
 runtime vulkan>nvn nvn_ft_poll
 runtime vulkan>nvn nvn_game_fps
 runtime vulkan>nvn nvn_geometry_disjoint
@@ -163,14 +162,6 @@ runtime vulkan>nvn nvn_sparse_mapped
 runtime vulkan>nvn nvn_sparse_protect_since
 runtime vulkan>nvn nvn_sparse_runs
 runtime vulkan>nvn nvn_sparse_since
-runtime vulkan>nvn nvn_tex_block_alias
-runtime vulkan>nvn nvn_tex_layout
-runtime vulkan>nvn nvn_tex_level_gobs
-runtime vulkan>nvn nvn_tex_level_of
-runtime vulkan>nvn nvn_tex_level_offset
-runtime vulkan>nvn nvn_tex_level_tiles
-runtime vulkan>nvn nvn_tex_parent_off
-runtime vulkan>nvn nvn_tex_sparse_tiles
 runtime vulkan>nvn prog_key
 runtime vulkan>services dm_sizemode
 runtime vulkan>shell dm_host_shutdown

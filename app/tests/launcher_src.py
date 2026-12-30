@@ -67,4 +67,4 @@ APP = _build()
 def path(name):
     """A file of the repository by its path in it, a Java class of the launcher as it is in APP"""
     app = 'app/src/'
-    return APP / name[len(app):] if name.startswith(app) and name.endswith(('.java', '.c', 'AndroidManifest.xml')) else SOURCES.parents[2] / name
+    return APP / name[len(app):] if name.startswith(app) and name.endswith(('.java', '.c', 'AndroidManifest.xml')) else SOURCES.parents[1] / name

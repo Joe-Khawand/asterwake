@@ -19,6 +19,7 @@ WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the p
 sys.path[:0] = [str(REPO), str(REPO / 'app/tests')]; import prepare  # noqa: E702 (its folders)
 import shader_library as delta   # noqa: E402
 import versions   # noqa: E402
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 try: from compression import zstd
 except ImportError:
@@ -240,7 +241,7 @@ int main(int argc, char **argv) {
 }
 ''')
         dead = '-Wl,-dead_strip' if sys.platform == 'darwin' else '-Wl,--gc-sections'
-        subprocess.run(['cc', '-std=gnu11', '-ffunction-sections', dead, '-pthread', '-I', vk, probe, vk / 'vka_shlib.c', '-o', exe], check=True)
+        subprocess.run(['cc', '-std=gnu11', '-ffunction-sections', dead, '-pthread', *INCLUDES, '-I', vk, probe, vk / 'vka_shlib.c', '-o', exe], check=True)
         pack = self.tmp / 'same-second'
         cur, abi, digest = '333333333333', versions.LIBRARY, '0123456789ab'
         shaders = [('00000000000000aa', [spirv(20, 1)], b'')]

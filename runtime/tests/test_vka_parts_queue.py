@@ -1,7 +1,8 @@
 """The drawing parts step (vka_parts.inc pt_take): every pair once, and each pair being made is named by the crash record on disk while it is made"""
 import pathlib, re, subprocess, tempfile, unittest
+INCLUDES = [f'-I{pathlib.Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
-SRC = Path(__file__).resolve().parents[2] / 'runtime/vulkan/vka_parts.inc'
+SRC = pathlib.Path(__file__).resolve().parents[2] / 'runtime/vulkan/vka_parts.inc'
 HARNESS = r'''
 #include <pthread.h>
 #include <stdatomic.h>
@@ -66,7 +67,7 @@ class PartsQueue(unittest.TestCase):
     def test_an_empty_store_opens_its_record(self):
         """A store lost while its record says that all is made would never be made again (pt_open_play)"""
         body = re.search(r'^static void pt_open_play\(.*?^}\n', SRC.read_text(), re.M | re.S).group(0)
-        typed = re.search(r'^int vka_pass_typed\(.*?^}\n', Path(__file__).resolve().parents[2] / 'runtime/vulkan/vka_shader.c'.read_text(), re.M | re.S).group(0)
+        typed = re.search(r'^int vka_pass_typed\(.*?^}\n', (pathlib.Path(__file__).resolve().parents[2] / 'runtime/vulkan/vka_shader.c').read_text(), re.M | re.S).group(0)
         code = r'''
 #include <assert.h>
 #include <stdint.h>
@@ -118,7 +119,7 @@ int main(void) {
         with tempfile.TemporaryDirectory() as d:
             c, x = pathlib.Path(d, 't.c'), pathlib.Path(d, 't')
             c.write_text(code)
-            subprocess.run(['clang', '-std=gnu11', '-fsanitize=address,undefined', '-I', str(Path(__file__).resolve().parents[2] / 'runtime/vulkan'), str(c), '-o', str(x)], check=True)
+            subprocess.run(['clang', '-std=gnu11', '-fsanitize=address,undefined', *INCLUDES, '-I', str(pathlib.Path(__file__).resolve().parents[2] / 'runtime/vulkan'), str(c), '-o', str(x)], check=True)
             subprocess.run([str(x)], check=True, cwd=d)
 
     def test_only_a_full_disk_leaves_the_note_that_room_helps(self):

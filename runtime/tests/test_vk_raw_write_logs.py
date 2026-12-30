@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 DM = Path(__file__).resolve().parents[2]
 VK = DM / 'runtime/vulkan'
@@ -138,7 +139,7 @@ int main(void) {
             path = Path(tmp, 'logs.c')
             path.write_text(fixture.replace('PRODUCTION', '\n'.join(parts)))
             exe = Path(tmp, 'logs')
-            subprocess.run(['clang', '-fsanitize=address,undefined', '-Werror', '-I', str(VK),
+            subprocess.run(['clang', '-fsanitize=address,undefined', '-Werror', *INCLUDES, '-I', str(VK),
                             '-I', str(DM / 'third_party/vulkan-headers/include'), str(path), '-pthread', '-o', str(exe)],
                            check=True)
             subprocess.run([exe], check=True)

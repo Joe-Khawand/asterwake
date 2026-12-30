@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 
 DM = Path(__file__).resolve().parents[2]
@@ -461,7 +462,7 @@ int main(void) {
             c = Path(tmp) / "views.c"
             exe = Path(tmp) / "views"
             c.write_text(harness.replace("REPLAY", "\n".join(replay)))
-            subprocess.run(["cc", "-std=gnu11", "-I", str(DM / "third_party/vulkan-headers/include"),
+            subprocess.run(["cc", "-std=gnu11", *INCLUDES, "-I", str(DM / "third_party/vulkan-headers/include"),
                             "-I", str(VK), "-I", str(NVN), "-I", str(Path(__file__).resolve().parents[2] / 'runtime/gpu'),
-                            str(c), str(NVN / "nvn_tex.c"), "-o", str(exe)], check=True)
+                            str(c), str(NVN.parent / "gpu/nvn_tex.c"), "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)

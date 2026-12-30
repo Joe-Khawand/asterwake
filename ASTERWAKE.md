@@ -53,7 +53,7 @@ cd app
 ./gradlew -PnxApp=local -PnxPackStage="$WORK/stage" apk
 ```
 
-This produces `android/app/out/nxnative-android-local.apk` with its own app ID and data. It does not update
+This produces `app/out/nxnative-android-local.apk` with its own app ID and data. It does not update
 the signed app. For a test with the pinned Universal v3 driver, set `NX_THOR_DRIVER` to the ZIP built with
 [build-universal.sh](platform/android/tools/thor-turnip/universal/build-universal.sh) before running Gradle.
 Gradle verifies the driver digest. Games that draw with OpenGL need Mesa in the APK: set `NX_MESA_GL` (or

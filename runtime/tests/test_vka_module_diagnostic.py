@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 
 GFX_TESTS = Path(__file__).resolve().parents[2] / 'runtime/vulkan/tests'
@@ -54,6 +55,6 @@ class ModuleDiagnostic(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / "modules"
             subprocess.run(["clang", "-std=gnu11", "-O1", "-Werror", "-pthread", "-D_GNU_SOURCE",
-                            "-fsanitize=thread", "-I", GFX_TESTS, "-x", "c", "-", "-o", binary],
+                            "-fsanitize=thread", *INCLUDES, "-I", GFX_TESTS, "-x", "c", "-", "-o", binary],
                            input=PROBE, text=True, check=True)
             subprocess.run([binary], check=True, timeout=30)

@@ -10,6 +10,7 @@
 # ("src0") are in its bytes. An APK built from a stage made before a translator change failed every phone's shaders step at that check (2026-11-10).
 # Usage: xlate_tree.py   print the digest (16 hex digits)
 #        xlate_tree.py --check-lib <libdmsh_xlate.so>   exit 1 with [RED] lines when the library was not built from this tree (or the lock is not this tree's)
+from pathlib import Path
 import hashlib, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.join(HERE, '../..')

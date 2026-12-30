@@ -9,12 +9,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import sys as _sys
-from pathlib import Path as _Path
+from pathlib import Path
 import launcher_src
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parents[2] / 'app/tests')]; import prepare  # noqa: E702 (its folders)
 import javatext  # noqa: E402
-from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them

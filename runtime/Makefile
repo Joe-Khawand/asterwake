@@ -41,7 +41,7 @@ $(DAV1D_LIB): $(DAV1D_OBJ)
 	rm -f $@; ar rcs $@ $^
 # The calls from a 32-bit game's code into the host, one thunk for each kind (written only when it changes)
 ARM32_H = gen/arm32_thunks.h
-$(ARM32_H): ../prepare/rewrite/arm32_thunks.py ../prepare/rewrite/arm32_exceptions.py ../prepare/rewrite/gen_arm32_bridges.py $(wildcard *.c ./*.c ./*/*.c)
+$(ARM32_H): ../prepare/rewrite/arm32_thunks.py ../prepare/rewrite/arm32_exceptions.py ../prepare/rewrite/arm32_types.py $(wildcard *.c ./*.c ./*/*.c)
 	@python3 ../prepare/rewrite/arm32_thunks.py $@
 .DEFAULT_GOAL := game_profile
 .PHONY: game_profile

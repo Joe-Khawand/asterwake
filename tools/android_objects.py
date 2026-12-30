@@ -15,7 +15,7 @@ def tool(name):
     """The path of an NDK program"""
     ndk = os.environ.get('ANDROID_NDK_HOME')
     if not ndk:
-        sdk = os.environ.get('ANDROID_HOME') or next((l.split('=', 1)[1].strip() for f in [ROOT / 'platform/android/local.properties'] if f.exists()
+        sdk = os.environ.get('ANDROID_HOME') or next((l.split('=', 1)[1].strip() for f in [ROOT / 'app/local.properties'] if f.exists()
                                                       for l in f.read_text().splitlines() if l.startswith('sdk.dir=')), '')
         found = sorted((Path(sdk) / 'ndk').glob('*')) if sdk else []
         if not found: sys.exit('no Android NDK: set ANDROID_HOME or ANDROID_NDK_HOME')
@@ -24,9 +24,9 @@ def tool(name):
 
 
 def sources(root):
-    host, gfx = root / 'runtime', root / 'runtime'
-    found = [*host.glob('*.c')] + [host / 'plat' / n for n in ('plat_android.c', 'movie_avc_android.c', 'front_android.c')]
-    for folder in (host / 'android', gfx, gfx / 'nvn', gfx / 'tex', gfx / 'vk_android', gfx / 'vk_android/fsr4npu', gfx / 'vk_android/lsfg', root / 'runtime/base/generic'): found += folder.glob('*.c')
+    runtime = root / 'runtime'
+    found = [f for f in runtime.glob('*/*.c') if f.parent.name != 'tests']
+    for part in ('fsr4npu', 'lsfg'): found += (runtime / 'vulkan' / part).glob('*.c')
     return sorted(found + [root / 'platform/android/npu/client.c'])
 
 
@@ -35,10 +35,10 @@ def compile_host(root, out, optimise='-O2'):
     root, out = Path(root).resolve(), Path(out).resolve()
     third = root / 'third_party'
     for folder in ('generic', 'arm32', 'o'): (out / folder).mkdir(parents=True, exist_ok=True)
-    subprocess.run([sys.executable, root / 'prepare/survey/game.py', 'generic-header', root / 'runtime/base/generic', out / 'generic/game_profile.h'], check=True, cwd=root)
+    subprocess.run([sys.executable, root / 'prepare/survey/game.py', 'generic-header', root / 'runtime/base', out / 'generic/game_profile.h'], check=True, cwd=root)
     subprocess.run([sys.executable, root / 'prepare/rewrite/arm32_thunks.py', out / 'arm32/arm32_thunks.h'], check=True, cwd=root)
-    include = [out / 'generic', out / 'arm32', root / 'runtime/base/generic', root / 'runtime/gpu', root / 'runtime/vulkan', third / 'vulkan-headers/include', third / 'libvpx',
-               third / 'libvpx/config', third / 'dav1d/include', third / 'stb_vorbis', root / 'runtime', third / 'eden-duo-mods', third / 'pokopia-coop', third / 'zstd']
+    include = [out / 'generic', out / 'arm32', root / 'runtime', root, third / 'vulkan-headers/include', third / 'libvpx',
+               third / 'libvpx/config', third / 'dav1d/include', third / 'stb_vorbis', third / 'eden-duo-mods', third / 'pokopia-coop', third / 'zstd']
     clang, common = tool('clang'), [optimise, *FLAGS, f'-ffile-prefix-map={root}=.', *(f'-I{p}' for p in include)]
 
     def one(source):
@@ -68,14 +68,10 @@ def functions(objects):
 
 
 def checkout(rev, out):
-    """The source of commit rev in folder out, without the title folders and the app's pictures and texts"""
+    """The source of commit rev in folder out, without the titles' shader tables and the app's pictures and texts. Works for the folders of any commit"""
     out.mkdir(parents=True)
-    want = ('/', 'prepare/pack/', 'android/', 'runtime/', 'prepare/', 'platform/', 'third_party/', 'tools/')
-    parts = [p for p in subprocess.check_output(['git', 'ls-tree', '--name-only', rev, *want], cwd=ROOT, text=True).split() if p not in ('titles', 'app')]
-    games = subprocess.check_output(['git', 'ls-tree', '-r', '--format=%(objectsize) %(path)', rev, 'titles/'], cwd=ROOT, text=True).splitlines()
-    parts += [p for size, p in (l.split(' ', 1) for l in games) if int(size) < 200_000]   # not the shader tables
-    tar = subprocess.Popen(['git', 'archive', rev, *parts, 'app/src/main/java', 'app/src/ondevice/java'], cwd=ROOT, stdout=subprocess.PIPE)
-    subprocess.run(['tar', '-x', '-C', out], stdin=tar.stdout, check=True)
+    tar = subprocess.Popen(['git', 'archive', rev], cwd=ROOT, stdout=subprocess.PIPE)
+    subprocess.run(['tar', '-x', '-C', out, '--exclude', '*/shader_*.tsv', '--exclude', '*/src/main/res/*'], stdin=tar.stdout, check=True)
     return out
 
 

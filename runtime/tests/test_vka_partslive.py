@@ -4,6 +4,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 VK = Path(__file__).resolve().parents[2] / 'runtime/vulkan'
 PSO = (VK / 'vka_pso.c').read_text()
@@ -333,7 +334,7 @@ int main(int argc, char **argv) {
         with tempfile.TemporaryDirectory() as d:
             c, x = Path(d) / 't.c', Path(d) / 't'
             c.write_text(code)
-            subprocess.run(['clang', '-O1', '-Wall', '-Werror', '-fsanitize=address,undefined', '-I', str(VK), str(c), '-o', str(x)], check=True)
+            subprocess.run(['clang', '-O1', '-Wall', '-Werror', '-fsanitize=address,undefined', *INCLUDES, '-I', str(VK), str(c), '-o', str(x)], check=True)
             subprocess.run([str(x)], check=True, timeout=30)
             subprocess.run([str(x), 'explicit'], check=True, timeout=30)
 

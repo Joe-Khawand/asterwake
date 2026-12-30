@@ -3,6 +3,7 @@
 A source scan that needs no SDK, for the calls that crashed there (NoSuchMethodError) or that need a guard; the complete check is
 `./gradlew -PnxMinSdk=31 -PnxPackEngine=fake lintDebug` with 0 NewApi in build/reports/lint-results-debug.xml (docs/agents/06-dev-loop.md).
 A line with a `SDK_INT` check on it or within the three lines before passes; Streams.java is where the stream helpers live."""
+from pathlib import Path
 import re
 import unittest
 import launcher_src

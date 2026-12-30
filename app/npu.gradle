@@ -157,9 +157,9 @@ android.defaultConfig {
 def npuAssets = tasks.register('nxNpuAssets', Sync) {
     if (support && !endpoint) from(support) { into 'npu'; rename { 'support.apk' } }
     if (kit) from(kit.parentFile) { include kit.name; into 'npu'; rename { 'helper.apk' } }
-    if (assets || nxHexagon || kit) from(file('../NOTICE.md')) { into 'notices' }
-    from(file('../notices')) { into 'notices' }   // texts of parts that are not in this repository
-    from(file('../..')) {
+    if (assets || nxHexagon || kit) from(file('../platform/android/NOTICE.md')) { into 'notices' }
+    from(file('../platform/android/notices')) { into 'notices' }   // texts of parts that are not in this repository
+    from(file('..')) {
         into 'notices'
         include 'LICENSE', 'LICENSE-MIT'
         include 'runtime/vulkan/gsr2/LICENSE'
@@ -175,7 +175,7 @@ def npuAssets = tasks.register('nxNpuAssets', Sync) {
         include 'third_party/stb_vorbis/LICENSE', 'third_party/vulkan-headers/LICENSE.md'
         include 'third_party/zstd/LICENSE'
     }
-    if (assets) from(file('../../dm/gfx/vk_android/fsr4npu/LICENSE.GPL-3.0')) { into 'notices/fsr4' }
+    if (assets) from(file('../runtime/vulkan/fsr4npu/LICENSE.GPL-3.0')) { into 'notices/fsr4' }
     if (assets) from(assets) {
         if (runtime) nxMlfgArches.each { arch ->
             include "fsr4/v${arch}/mlfi_s1.bin", "fsr4/v${arch}/mlfi_s3.bin"

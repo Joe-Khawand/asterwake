@@ -21,6 +21,7 @@ from unittest import mock
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO)); import prepare  # noqa: E702 (its folders)
 import game   # noqa: E402
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'tools')]
 import docs_patches   # noqa: E402
 
 FILES = [REPO / 'prepare/rewrite/sdk_patches.py'] + sorted((REPO / 'titles').glob('*/patches.py'))
@@ -229,7 +230,7 @@ class Registry(unittest.TestCase):
 class ExternalRegistry(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, self.tmp)
-        self.tools = self.tmp / 'repo/tools'; self.tools.mkdir(parents=True)
+        self.tools = self.tmp / 'repo/prepare/rewrite'; self.tools.mkdir(parents=True)
         (self.tools / 'sdk_patches.py').write_text('')
         (self.tools / 'engine_patches.py').write_text('')
         self.gid = '0100000000000000'
@@ -259,35 +260,35 @@ class ExternalRegistry(unittest.TestCase):
         self.assertEqual(tables['SDK_MATCH_CUTS'], {'sdk': ['sdk rule', 'engine sdk rule'], 'main': ['engine rule']})
 
     def test_repository_patches_under_bracketed_directory(self):
-        tools = self.tmp / 'game [0400486024DEC000][v131072]' / 'prepare'; tools.mkdir(parents=True)
+        tools = self.tmp / 'game [0400486024DEC000][v131072]' / 'prepare/rewrite'; tools.mkdir(parents=True)
         for f in ('sdk_patches.py', 'engine_patches.py'): (tools / f).write_text('')
         bid = '6a' * 16
-        patch = self.patch_file(tools.parent / 'games', f"FRAME_STEP = {{'{bid}': lambda ctx: None}}\n")
+        patch = self.patch_file(tools.parents[1] / 'titles', f"FRAME_STEP = {{'{bid}': lambda ctx: None}}\n")
         with mock.patch.object(self, 'tools', tools):
             tables, where = self.registry()
         self.assertIn(bid, tables['FRAME_STEP'])
         self.assertEqual(Path(where['FRAME_STEP', bid]).resolve(), patch.resolve())
 
     def test_derived_profile_keeps_repository_match_rules(self):
-        self.patch_file(self.tools.parent / 'games', "MATCH_CUTS = {'main': ['repository']}\n")
+        self.patch_file(self.tools.parents[1] / 'titles', "MATCH_CUTS = {'main': ['repository']}\n")
         self.patch_file(self.external, "MATCH_CUTS = {'main': ['external']}\n")
         tables, _ = self.registry()
         self.assertEqual(tables['MATCH_CUTS'][self.gid], {'main': ['repository']})
 
     def test_frame_step_rules_are_scoped_like_match_rules(self):
-        self.patch_file(self.tools.parent / 'games', "MATCH_FRAME_STEP = {'main': ['repository']}\n")
+        self.patch_file(self.tools.parents[1] / 'titles', "MATCH_FRAME_STEP = {'main': ['repository']}\n")
         self.patch_file(self.external, "MATCH_FRAME_STEP = {'main': ['external']}\n")
         tables, _ = self.registry()
         self.assertEqual(tables['MATCH_FRAME_STEP'][self.gid], {'main': ['repository']})
 
     def test_native_stub_rules_are_scoped_like_match_rules(self):
-        self.patch_file(self.tools.parent / 'games', "MATCH_STUBS = {'main': ['repository']}\n")
+        self.patch_file(self.tools.parents[1] / 'titles', "MATCH_STUBS = {'main': ['repository']}\n")
         self.patch_file(self.external, "MATCH_STUBS = {'main': ['external']}\n")
         tables, _ = self.registry()
         self.assertEqual(tables['MATCH_STUBS'][self.gid], {'main': ['repository']})
 
     def test_external_rules_cannot_enroll_a_repository_profile(self):
-        (self.tools.parent / 'games' / self.gid).mkdir(parents=True)
+        (self.tools.parents[1] / 'titles' / self.gid).mkdir(parents=True)
         self.patch_file(self.external, "MATCH_CUTS = {'main': ['external']}\n")
         tables, _ = self.registry()
         self.assertNotIn(self.gid, tables['MATCH_CUTS'])
@@ -315,7 +316,7 @@ class ExternalRegistry(unittest.TestCase):
 
     def test_distinct_files_cannot_claim_the_same_build(self):
         text = "CUTS = {'" + '5e' * 16 + "': []}\n"
-        self.patch_file(self.tools.parent / 'games', text)
+        self.patch_file(self.tools.parents[1] / 'titles', text)
         self.patch_file(self.external, text)
         with self.assertRaisesRegex(AssertionError, 'in both'):
             self.registry()

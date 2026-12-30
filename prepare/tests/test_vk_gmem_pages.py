@@ -14,6 +14,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).res
 import vk_android_spv as spv  # noqa: E402
 from test_vk_gmem_cache import M, SHADER, run  # noqa: E402
 from test_vk_gmem_helpers import pool_table  # noqa: E402
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 MASK = (1 << 64) - 1
 OFFSETS = (4, 8, 60, 512, 124, 1028, 2048, 4092, 4100, 4104, 4128, 4152, 4196, 5132, 6200, 8188)
@@ -74,7 +75,7 @@ class GmemPages(unittest.TestCase):
         cls.addClassCleanup(tmp.cleanup)
         cls.d = d = Path(tmp.name)
         (d / 'tool.c').write_text(TOOL)
-        subprocess.run(['cc', '-g', '-fsanitize=address,undefined', f'-I{VKA}', f'-I{Path(__file__).resolve().parents[2] / 'runtime'}',
+        subprocess.run(['cc', '-g', '-fsanitize=address,undefined', *INCLUDES, f'-I{VKA}', f'-I{Path(__file__).resolve().parents[2] / 'runtime'}',
                         '-o', d / 'tool', d / 'tool.c', VKA / 'vka_spvpatch.c', VKA / 'vka_spv_bcast.c'], check=True)
 
     def module(self, offsets=OFFSETS, **kw):

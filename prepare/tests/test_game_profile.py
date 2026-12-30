@@ -39,7 +39,7 @@ class ConditionalRendering(unittest.TestCase):
                 subprocess.run([sys.executable, str(GAME), 'header', ID, str(h)],
                                env={**os.environ, 'DM_GAMES_DIR': d}, check=True)
                 self.assertIn('#define DM_GAME_RENDER_COND ' + value, h.read_text().splitlines())
-            subprocess.run([sys.executable, str(GAME), 'generic-header', str(REPO / 'runtime/base/generic'), str(h)], check=True)
+            subprocess.run([sys.executable, str(GAME), 'generic-header', str(REPO / 'runtime/base'), str(h)], check=True)
             self.assertNotIn('DM_GAME_RENDER_COND', h.read_text())   # generic_profile.h has it, as a setting read at the start
 
 

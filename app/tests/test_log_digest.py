@@ -9,17 +9,16 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import sys as _sys
-from pathlib import Path as _Path
+from pathlib import Path
 import launcher_src
 sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'prepare/tests'), str(Path(__file__).resolve().parents[2] / 'app/tests')]
 import javatext  # noqa: E402
 import unittest.mock
 import zipfile
 from contextlib import redirect_stdout
-from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'tools')]
 import log_digest as L   # noqa: E402
 import test_docs   # noqa: E402
 
@@ -354,7 +353,7 @@ class Inputs(Base):
 
     def test_user_script(self):
         p = self.write(start() + frames(1) + CRASH)
-        r = subprocess.run([sys.executable, str(REPO / 'scripts/log_digest.py'), str(p)], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, str(REPO / 'tools/log_digest.py'), str(p)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr); self.assertIn('-- verdict', r.stdout)
 
 

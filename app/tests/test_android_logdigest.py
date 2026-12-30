@@ -14,6 +14,7 @@ import launcher_src
 REPO = Path(__file__).resolve().parents[2]
 WORDS = launcher_src.APP / 'main/java/dev/nxnative/android/Words.java'   # the pure classes' text (Words), compiled with them
 sys.path.insert(0, str(REPO / 'app/tests'))
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'tools')]
 import log_digest as L   # noqa: E402
 from test_log_digest import CRASH, TID, frames, start   # noqa: E402
 
@@ -225,7 +226,7 @@ class Packaging(unittest.TestCase):
     def test_tables_come_from_dm_tools(self):
         g = GRADLE.read_text()
         self.assertIn("tasks.register('nxDigestAssets', Sync)", g)
-        self.assertIn("from(new File(repo, 'prepare')) { include 'log_rules.tsv', 'log_noise.tsv' }", g)
+        self.assertIn("from(new File(repo, 'tools')) { include 'log_rules.tsv', 'log_noise.tsv' }", g)
         self.assertIn("into layout.buildDirectory.dir('generated/nxdigest/assets/digest')", g)
         self.assertIn("dependsOn nxDigest", g)
         src = (JAVA_DIR / 'LogDigest.java').read_text()

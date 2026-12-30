@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 NVN = Path(__file__).resolve().parents[2] / 'runtime/nvn'
 PROGRAM = r"""
@@ -67,7 +68,7 @@ class ShaderPools(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             c, exe = Path(d) / "pools.c", Path(d) / "pools"
             c.write_text(PROGRAM.replace("%s", part))
-            subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined", "-pthread", "-I", NVN, "-I", Path(__file__).resolve().parents[2] / 'runtime/gpu', c, "-o", exe], check=True)
+            subprocess.run(["cc", "-std=gnu11", "-Werror", "-fsanitize=address,undefined", "-pthread", *INCLUDES, "-I", NVN, "-I", Path(__file__).resolve().parents[2] / 'runtime/gpu', c, "-o", exe], check=True)
             for named, live in ((1, 202), (1, 2), (3, 3), (4, 7), (4, 8)):
                 with self.subTest(named=named, live=live):
                     subprocess.run([exe, str(live), str(named)], check=True)

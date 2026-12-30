@@ -5,7 +5,7 @@
 # Usage: docs_symptoms.py [--check]
 import re, sys, pathlib, unicodedata
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = pathlib.Path(__file__).resolve().parents[1]
 REF = REPO / 'docs/reference'
 OUT = REPO / 'docs/agents/symptoms.md'
 

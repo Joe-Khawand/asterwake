@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 HERE = Path(__file__).resolve().parent
 DRIVER = Path(os.environ.get("SWIFTSHADER", Path.home() / "Library/Android/sdk/emulator/lib64/vulkan/libvk_swiftshader.dylib"))
@@ -25,7 +26,7 @@ class Gsr2Lag(unittest.TestCase):
         inc.mkdir()
         for name in ("vulkan", "vk_video"):  # only Vulkan: the rest of an NDK sysroot would hide the host's own headers
             (inc / name).symlink_to(HEADERS[0] / name)
-        subprocess.run(["clang", "-O2", f"-I{inc}", f"-I{Path(__file__).resolve().parents[2] / 'runtime/vulkan/gsr2'}", Path(__file__).resolve().parents[2] / 'runtime/vulkan/tests/test_gsr2_lag.c', "-lm", "-o", cls.exe], check=True)
+        subprocess.run(["clang", "-O2", *INCLUDES, f"-I{inc}", f"-I{Path(__file__).resolve().parents[2] / 'runtime/vulkan/gsr2'}", Path(__file__).resolve().parents[2] / 'runtime/vulkan/tests/test_gsr2_lag.c', "-lm", "-o", cls.exe], check=True)
 
     @classmethod
     def tearDownClass(cls):

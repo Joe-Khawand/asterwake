@@ -5,6 +5,7 @@ Read twice: from the text, which sees every platform's branches, and after the p
 import re, subprocess, unittest
 from collections import defaultdict
 from pathlib import Path
+INCLUDES = [f'-I{Path(__file__).resolve().parents[2] / d}' for d in ('runtime', '.')]   # where the C sources' includes start
 
 HOST = Path(__file__).resolve().parents[2]   # /
 DEFINE = re.compile(r'^[ \t]*#[ \t]*define[ \t]+(\w+)\((\w+)[^)]*\)((?:.*\\\n)*.*)', re.M)
@@ -21,7 +22,7 @@ def replaced(text, shared=()):
 
 def pasted(f):
     """names in the tables a file compiles to on this machine; a missing generated header is an error the names do not depend on"""
-    out = subprocess.run(['cc', '-E', '-P', f'-I{HOST}/host', f'-I{HOST}/gfx', str(f)], capture_output=True, text=True).stdout
+    out = subprocess.run(['cc', '-E', '-P', *INCLUDES, f'-I{HOST}/runtime', f'-I{HOST}', str(f)], capture_output=True, text=True).stdout
     return [''.join(re.findall(r'"([^"]*)"', n)) for n in re.findall(r'hle_force_ent\s+hle_force_\w+\s*=\s*\{\s*((?:"[^"]*"\s*)+),', out)]
 
 
@@ -34,12 +35,12 @@ def doubled(files, names=lambda f: replaced(f.read_text(errors='replace'))):
 
 class Unique(unittest.TestCase):
     def test_every_function_is_replaced_once(self):
-        files = [f for d in ('host', 'gfx') for f in sorted((HOST / d).rglob('*.[chm]')) if 'tests' not in f.parts and 'gen' not in f.parts]
+        files = [f for f in sorted((HOST / 'runtime').rglob('*.[chm]')) if 'tests' not in f.parts and 'gen' not in f.parts]
         self.assertGreater(sum(len(replaced(f.read_text(errors='replace'))) for f in files), 1000, 'the macros have other names now: this test reads nothing')
         self.assertEqual(doubled(files), {})
 
     def test_names_put_together_by_a_macro(self):
-        files = [f for d in ('host', 'gfx') for f in sorted((HOST / d).rglob('*.c')) if 'tests' not in f.parts and 'HLE_FORCE' in f.read_text(errors='replace')]
+        files = [f for f in sorted((HOST / 'runtime').rglob('*.c')) if 'tests' not in f.parts and 'HLE_FORCE' in f.read_text(errors='replace')]
         self.assertGreater(sum(len(pasted(f)) for f in files), 1900, 'the preprocessor gives no names: this test reads nothing')
         self.assertEqual(doubled(files, pasted), {})
 
