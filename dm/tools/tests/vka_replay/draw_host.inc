@@ -25,7 +25,6 @@ vka_img *vka_pso_kept_im;
 int vka_oq_counting(void) { return 0; }
 int vka_grid_paint_context(char *buf, size_t size, int skip) { abort(); }
 uint64_t vka_rp_gate_last(void) { return 0; }
-void vka_after(uint64_t fence, void (*fn)(void *), void *arg) { abort(); }
 void prefix_transfer_note(VkBuffer b, VkDeviceSize off, VkDeviceSize n, const char *site) { abort(); }
 void prefix_update_drop(uint64_t dst, uint64_t n, uint64_t done, const char *site) { abort(); }
 int vka_update_inline(VkCommandBuffer cb, uint64_t dst, uint64_t n, const void *data, int deferred) { abort(); }
