@@ -783,8 +783,16 @@ Games read this count as a position in their own command memory and size their h
 
 - **Symptom:** a null-pointer crash early in `nnMain`, right after NVN setup should have happened (Super Mario 3D World + Bowser's Fury, `main+0x759e08`: the device singleton `main+0x1a28ea0` is still null).
 - **Cause:** the game checks `nvnDeviceGetInteger(API_MAJOR / API_MINOR)` for major == 53 and minor ≥ 313 (`main+0x711c88`) and quietly skips creating its device otherwise.
-- **Fix:** the reported version follows the SDK (`hle_nvn.c` `nvn_api`: 53.313 for SDK 10 and older, 55.15 for later ones, Mario's requirement); the profile key `device_api` overrides it. NVN 53 also brings `nvnQueueAcquireTexture` (the older window acquire: the queue waits instead of a sync object), `nvnSamplerCompare` and the debug group calls (no-ops).
+- **Fix:** the reported version follows the SDK (`hle_nvn.c` `nvn_api`, 53.313 for SDK 10 and older, 55.15 for later ones, Mario's requirement). The profile key `device_api` overrides it. NVN 53 also brings `nvnQueueAcquireTexture` (the queue waits instead of a sync object), `nvnSamplerCompare` and debug groups. Android records [debug markers](#debug-group-labels-on-older-games). The Metal host ignores them.
 - **Found on:** [Super Mario 3D World + Bowser's Fury](../../dm/games/010028600EBDA000/README.md) (SDK 10); [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md) (needs 55.15).
+
+### Debug group labels on older games
+
+- **Symptom:** Android crashes in `strnlen` from `engine_marker` near the start of a game, sometimes with a fault address of zero.
+- **Cause:** plain `nvnCommandBufferPushDebugGroup` on the older SDK takes its label in x1, like plain Insert. Reading x2 as the label picked up a register the caller did not set for this call. The Android host passed that value to `strnlen`.
+- **Fix:** `plain_marker` in `hle_nvn.c` takes the older label from x1 and supplies domain zero. NVN2 and the older Static and Dynamic forms use w1 for the domain and x2 for the label. `engine_marker` copies through the platform reader, one page at a time. It records only a complete string within the method limit. Pop needs no label.
+- **Found on:** [Fire Emblem: Three Houses](../../dm/games/010055D009F78000/README.md).
+- **Check:** `dm/tools/tests/test_nvn_markers.py` tests both calling conventions, retained text, page boundaries and unreadable labels.
 
 ### Newest GPU code version reported by the driver
 

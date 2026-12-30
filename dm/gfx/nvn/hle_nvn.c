@@ -5703,18 +5703,43 @@ NVN_NOPROTO(nvnCommandBufferPushComputeConstantsDeferred, void, NVNcommandBuffer
 }
 #ifdef __ANDROID__
 // Copy labels into the record. The replay queue retains only the event and domain.
-static void engine_marker(NVNcommandBuffer *c, uint32_t event, uint32_t domain, const char *label) {
-    size_t count = 0;
-    if ((event & ~NVN_MARK_COMPUTE) != NVN_MARK_POP) {
-        if (!label) return;
-        count = strnlen(label, NVN_MARK_BYTES);
-        if (count == NVN_MARK_BYTES) return;
-        count++;
-    }
+static void record_marker(NVNcommandBuffer *c, uint32_t event, uint32_t domain, const char *label, size_t count) {
     p_engine_marker *r = RECN(c, OP_ENGINE_MARKER, p_engine_marker, label, count);
     r->id.event = event;
     r->id.domain = domain;
     if (count) memcpy(r->label, label, count);
+}
+static void engine_marker(NVNcommandBuffer *c, uint32_t event, uint32_t domain, const char *label) {
+    if ((event & ~NVN_MARK_COMPUTE) == NVN_MARK_POP) {
+        record_marker(c, event, domain, NULL, 0);
+        return;
+    }
+    // Some games pass small integers instead of readable pointers. Snapshot
+    // once, stopping at page boundaries so a final NUL needs no next page.
+    uintptr_t addr = (uintptr_t)label;
+    if (addr < 4096) return;
+    char local[128], *text = local;
+    size_t capacity = sizeof local, used = 0;
+    while (used < NVN_MARK_BYTES) {
+        if (used == capacity) {
+            text = malloc(NVN_MARK_BYTES);
+            if (!text) return;
+            memcpy(text, local, used);
+            capacity = NVN_MARK_BYTES;
+        }
+        size_t n = 4096 - (addr & 4095);
+        if (n > capacity - used) n = capacity - used;
+        if (plat_mem_read(addr, text + used, n)) break;
+        const char *end = memchr(text + used, 0, n);
+        if (end) {
+            record_marker(c, event, domain, text, (size_t)(end - text) + 1);
+            break;
+        }
+        if (addr > UINTPTR_MAX - n) break;
+        addr += n;
+        used += n;
+    }
+    if (text != local) free(text);
 }
 NVN_NOPROTO(nvnCommandBufferPushDebugGroupGraphics, void, NVNcommandBuffer *c, uint32_t domain, const char *label) {
     engine_marker(c, NVN_MARK_PUSH, domain, label);
@@ -5780,18 +5805,20 @@ NVN(nvnCommandBufferInsertDebugMarkerDynamic, void, NVNcommandBuffer *c, uint32_
     if (!dm_sdk_ounce()) engine_marker(c, NVN_MARK_INSERT, domain, label);
 }
 
-// NVN2 routes the neutral calls by recording mode. Only push keeps
-// its original signature. Insert moves the label from x1 to x2 and
-// uses w1 for the domain. Pop gains the same domain argument.
-NVN(nvnCommandBufferPushDebugGroup, void, NVNcommandBuffer *c, uint32_t domain, const char *label) {
-    engine_marker(c, NVN_MARK_PUSH | (dm_sdk_ounce() && report_compute(CB(c)) ? NVN_MARK_COMPUTE : 0), domain, label);
-}
-NVN_NOPROTO(nvnCommandBufferInsertDebugMarker, void, NVNcommandBuffer *c, uintptr_t x1, const char *x2) {
+// Legacy plain Push and Insert both take the label in x1. NVN2 adds a
+// domain in w1, moves the label to x2 and routes by recording mode.
+static void plain_marker(NVNcommandBuffer *c, uint32_t event, uintptr_t x1, const char *x2) {
     if (!dm_sdk_ounce()) {
-        engine_marker(c, NVN_MARK_INSERT, 0, (const char *)x1);
+        engine_marker(c, event, 0, (const char *)x1);
         return;
     }
-    engine_marker(c, NVN_MARK_INSERT | (report_compute(CB(c)) ? NVN_MARK_COMPUTE : 0), (uint32_t)x1, x2);
+    engine_marker(c, event | (report_compute(CB(c)) ? NVN_MARK_COMPUTE : 0), (uint32_t)x1, x2);
+}
+NVN_NOPROTO(nvnCommandBufferPushDebugGroup, void, NVNcommandBuffer *c, uintptr_t x1, const char *x2) {
+    plain_marker(c, NVN_MARK_PUSH, x1, x2);
+}
+NVN_NOPROTO(nvnCommandBufferInsertDebugMarker, void, NVNcommandBuffer *c, uintptr_t x1, const char *x2) {
+    plain_marker(c, NVN_MARK_INSERT, x1, x2);
 }
 NVN_NOPROTO(nvnCommandBufferPopDebugGroup, void, NVNcommandBuffer *c, uint32_t domain) {
     if (!dm_sdk_ounce()) {

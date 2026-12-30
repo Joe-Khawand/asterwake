@@ -69,7 +69,9 @@ Game-specific findings. The general host changes they led to are listed under [F
 
 ## Found on this game
 
-General host changes first needed here; each applies to every game:
+These host changes apply to every game.
+
+- [Debug group labels on older games](../../../docs/reference/nvn-objects.md#debug-group-labels-on-older-games) covers an Android crash while recording a label.
 
 - **The audio render thread paced by the clock, one render lock, catch-up frames that wait** (`hle_audren.c`; the catch-up frames and their wait until 2026-12-07, [An update that waited for the catch-up queue](../../../docs/reference/audio.md#an-update-that-waited-for-the-catch-up-queue)): [Sound that drags and crackles: frames rendered in the output's bursts (Android)](../../../docs/reference/audio.md#sound-that-drags-and-crackles-frames-rendered-in-the-outputs-bursts-android).
 - **Resolved in the sanitizer audit:** [Unaligned command headers during layout probing](../../../docs/reference/audio.md#unaligned-command-headers-during-layout-probing), reproduced with the SDK 6 command-list fixture.
