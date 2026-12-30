@@ -214,6 +214,13 @@ static int host_space(int fd,struct statvfs *st){st->f_bavail=(1u<<21)-(fault==7
 int main(int argc,char **argv) {
  fault=atoi(argv[1]); size_t n=65536;
  setenv("TMPDIR",argv[2],1);
+ setenv("DM_MEM_ALIAS_TRIAL","1",1);
+ setenv("DM_VK_RAM_SAVER","0",1);
+ assert(!fresh_alias_enabled(4096));
+ setenv("DM_VK_RAM_SAVER","1",1);
+ assert(fresh_alias_enabled(4096)&&!fresh_alias_enabled(16384));
+ setenv("DM_MEM_ALIAS_TRIAL","0",1);
+ assert(!fresh_alias_enabled(4096));
  if(fault==3)setenv("DM_MEM_ALIAS_TRIAL","0",1);
  else if(fault==1)setenv("DM_MEM_ALIAS_TRIAL","1",1);
  else unsetenv("DM_MEM_ALIAS_TRIAL");

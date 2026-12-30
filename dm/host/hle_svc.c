@@ -51,7 +51,10 @@ __attribute__((weak)) void dm_gfx_guest_region(void *base, size_t size, const ch
 static int g_alias_trial;
 static int fresh_alias_enabled(size_t pg) {
     const char *saver = getenv("DM_VK_RAM_SAVER"), *trial = getenv("DM_MEM_ALIAS_TRIAL");
-    return pg == 4096 && saver && !strcmp(saver, "2") && (!trial || !strcmp(trial, "1"));
+    if (pg != 4096 || !saver) return 0;
+    if (!trial) return !strcmp(saver, "2");
+    // Allow an isolated comparison on Normal without changing its default or Off.
+    return !strcmp(trial, "1") && (!strcmp(saver, "1") || !strcmp(saver, "2"));
 }
 extern int dm_gfx_fresh_alias(uintptr_t lo, size_t n) __attribute__((weak));
 #endif
