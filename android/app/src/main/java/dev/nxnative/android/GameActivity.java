@@ -1,5 +1,6 @@
 package dev.nxnative.android;
 
+import dev.nxnative.android.base.App;
 import dev.nxnative.android.base.ExitNotice;
 import dev.nxnative.android.base.RunGuard;
 import dev.nxnative.android.base.Tx;
@@ -106,6 +107,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (getIntent().getStringExtra("title_id") == null) { restoredEmpty(); return; }
         Profile.pack(titleId(), getIntent().getStringExtra("pack"));
         if (saved == null && ThorLowerScreen.moveToTop(this)) { movedToTop = true; return; }   // the Thor: started on the lower screen, the game starts on the top one instead
         if (finishing) { movedToTop = true; startAfterEnd(); return; }   // this process ends, or finishes a game that was swiped away: a new process plays
@@ -486,6 +488,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private void fail(String why, Runnable report) {
+        idle = !hostRunning;
         gpu.releaseUnstartedGpu();
         AlertDialog.Builder b = new PadFocus.Builder(this).setTitle(Tx.s(R.string.err_cannot_start_name, getIntent().getStringExtra("name"))).setMessage(why)
                 .setPositiveButton(android.R.string.ok, (d, w) -> end()).setCancelable(false);
@@ -665,11 +668,34 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         else if (ends) endProcess();
     }
 
+    /** No game runs on this screen and none will: its start failed, or Android restored it without its game. The next Play starts in a new process */
+    private boolean idle;
+
+    /**
+     * The game's card in Recents after its process ended without Stop (an app update while it ran): Android keeps no extras for it, so no game is known. A Play that
+     * brought this screen up reaches onNewIntent before the posted step runs; otherwise the player tapped the card, and Home shows
+     */
+    private void restoredEmpty() {
+        idle = movedToTop = true;
+        ui.post(() -> {
+            if (isFinishing()) return;
+            startActivity(App.home(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            leave();
+        });
+    }
+
     /** Play on another game while this one runs reaches this activity (singleTask, the same :game process): this game stays, and the user is told to stop it first */
     @Override protected void onNewIntent(android.content.Intent i) {
         super.onNewIntent(i);
         String want = i.getStringExtra("title_id"), have = getIntent().getStringExtra("title_id");
-        if (want == null || want.equals(have)) return;
+        if (want == null) return;
+        if (idle) {
+            setIntent(i);
+            startAfterEnd();
+            endProcess();
+            return;
+        }
+        if (want.equals(have)) return;
         otherRunning(i);
     }
 
