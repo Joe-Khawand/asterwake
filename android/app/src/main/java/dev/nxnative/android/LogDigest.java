@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -351,7 +352,7 @@ final class LogDigest {
     private Verdict verdict0(Map<String, String> rec, int reason, int status, String desc, boolean background) {
         String st = rec.get("state");
         int gpu = firstRule("driver"), oom = firstRule("oom"), fatal = firstRule("fatal"), hang = firstRule("hang");
-        boolean lmk = ExitNotice.memoryKill(reason, desc);
+        boolean lmk = ExitNotice.memoryKill(reason, status, desc);
         boolean crashed = crash != null || "native".equals(st) || reason == R_CRASH_NATIVE;
         Verdict v = new Verdict();
         int rule = -1;
@@ -401,6 +402,15 @@ final class LogDigest {
     static String likely(Verdict v, String noticeSentence) {
         if (v == null || v.cause == null || v.cause.isEmpty() || v.cause.equals(noticeSentence)) return null;
         return v.cause;
+    }
+
+    /** Saving a copy for Share log is optional. Keep the verdict for the notice even if storage is full. */
+    void save(Verdict v, File file) {
+        try {
+            Files.write(file.toPath(), render(v).getBytes(StandardCharsets.UTF_8));
+        } catch (IOException | RuntimeException ignored) {
+            // The original log can still be shared.
+        }
     }
 
     private static String fmtLines(int first, int last) { return "L" + first + (last != first ? "–L" + last : ""); }

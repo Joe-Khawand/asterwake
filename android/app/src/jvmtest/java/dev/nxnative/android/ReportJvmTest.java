@@ -490,6 +490,9 @@ public final class ReportJvmTest {
         check(ReportEvidence.automaticCandidate(running, ExitNotice.CRASH, 0, "java.lang.OutOfMemoryError: out of memory")
                 && ReportEvidence.automaticCandidate(running, ExitNotice.CRASH_NATIVE, 0, "Scudo OOM"),
                 "a recorded allocator crash needs a trace even when its message names memory");
+        check(ReportEvidence.automaticCandidate(running, ExitNotice.SIGNALED, 6, "Scudo OOM")
+                && ReportEvidence.automaticCandidate(running, ExitNotice.EXIT_SELF, 134, "allocation: out of memory"),
+                "an allocator abort with a fault signal still needs its trace");
         check(!ReportEvidence.automaticCandidate(running, ExitNotice.SIGNALED, 9, null)
                 && !ReportEvidence.automaticCandidate(running, ExitNotice.UNKNOWN, 0, "lmkd"),
                 "a killed process should not start an automatic log scan");

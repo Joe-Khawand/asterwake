@@ -53,7 +53,7 @@ NOTICE = {
     'UNKNOWN_TEXT': 'It closed without saying why.',
 }
 # ApplicationExitInfo.REASON_* (as ExitNotice mirrors them)
-R_EXIT_SELF, R_SIGNALED, R_LOW_MEMORY, R_CRASH, R_CRASH_NATIVE, R_ANR, R_RESOURCES = 1, 2, 3, 4, 5, 6, 9
+R_UNKNOWN, R_EXIT_SELF, R_SIGNALED, R_LOW_MEMORY, R_CRASH, R_CRASH_NATIVE, R_ANR, R_RESOURCES, R_OTHER = 0, 1, 2, 3, 4, 5, 6, 9, 13
 R_USER = (10, 11, 15, 16)   # USER_REQUESTED, USER_STOPPED, PACKAGE_STATE_CHANGE, PACKAGE_UPDATED
 
 
@@ -842,8 +842,8 @@ class Digest:
         bg = int(rec.get('android_importance', '100') or 100) > 200 if rec.get('android_importance', '').isdigit() else False
         gpu = self.first_rule(('driver',))
         oom = self.first_rule(('oom',))
-        lmk = self.flags['logcat_lmk'] > 0 or reason == R_LOW_MEMORY or (
-            reason not in (R_CRASH, R_CRASH_NATIVE) and MEMORY_KILL.search(desc))
+        ambiguous = reason in (R_UNKNOWN, R_OTHER) or reason == R_SIGNALED and status == 9
+        lmk = self.flags['logcat_lmk'] > 0 or reason == R_LOW_MEMORY or (ambiguous and MEMORY_KILL.search(desc))
         crash = self.crash is not None or st == 'native' or reason == R_CRASH_NATIVE or self.flags['logcat_signal'] > 0 or self.tomb is not None
         fatal = self.first_rule(('fatal',))
         hang = self.first_rule(('hang',))

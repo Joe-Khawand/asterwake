@@ -30,6 +30,7 @@ public final class LogDigestJvmTest {
                 LogDigest.Verdict v = d.verdict(ExitNotice.parse(file(a[4])), Integer.parseInt(a[5]), Integer.parseInt(a[6]), a[7].equals("-") ? null : a[7], a[8].equals("1"));
                 String notice = ExitNotice.cause(ExitNotice.parse(file(a[4])), Integer.parseInt(a[5]), Integer.parseInt(a[6]), a[7].equals("-") ? null : a[7], a[8].equals("1"),
                         file(a[3]));   // the notice reads the log's last 32 KB; the test logs are smaller
+                if (a.length > 10) d.save(v, new File(a[10]));
                 System.out.print(d.render(v));
                 System.out.println("== verdict " + v.kind + "\t" + or(v.rule) + "\t" + or(v.docUrl()) + "\t" + or(LogDigest.likely(v, notice)));
                 break;

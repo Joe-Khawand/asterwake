@@ -182,7 +182,7 @@ final class ReportEvidence {
     static boolean automaticCandidate(Map<String, String> record, int reason, int status, String description) {
         String state = record.get("state");
         if (ExitNotice.stopRequested(record) || !("running".equals(state) || "native".equals(state) || "java".equals(state))
-                || ExitNotice.memoryKill(reason, description)) return false;
+                || ExitNotice.memoryKill(reason, status, description)) return false;
         return switch (reason) {
             case ExitNotice.CRASH, ExitNotice.CRASH_NATIVE, ExitNotice.NONE, ExitNotice.UNKNOWN -> true;
             case ExitNotice.SIGNALED -> faultSignal(status);

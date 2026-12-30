@@ -106,6 +106,20 @@ class LauncherDigest(unittest.TestCase):
         self.assertEqual(v[:2], ['driver_lost', 'gpu-hang'])
         self.assertTrue(v[2].startswith(DOCS + 'docs/reference/rendering.md#'))
 
+    def test_driver_verdict_survives_a_failed_digest_write(self):
+        log = self.file('[dm] [RED] vk: GPU hang: queue; fence 9 not reached in 6.0 s: nothing more is submitted\n')
+        digest = self.tmp / 'saved.digest.txt'
+        for destination in (digest, self.tmp):  # a directory cannot be overwritten
+            out = self.java('digest', RULES, NOISE, log, self.file(RUN), LOW_MEMORY, 0, '-', 0, 4096, destination)
+            self.assertIn('== verdict driver_lost', out)
+        self.assertIn('GPU hang', digest.read_text(encoding='utf-8'))
+
+    def test_recorded_exit_reason_before_memory_hint(self):
+        for reason, status, desc, kind in [(6, 0, 'low memory', 'anr'), (SIGNALED, 6, 'Scudo OOM', 'killed'),
+                                            (0, 0, 'lmkd', 'out_of_memory'), (13, 0, 'lmk', 'out_of_memory')]:
+            _, v = self.same(start() + frames(1), RUN, reason, status, desc)
+            self.assertEqual(v[0], kind, desc)
+
     def test_memory_and_android_kills(self):
         _, v = self.same(start() + frames(1) + ['[dm] [RED] mmap: out of memory'], RUN, LOW_MEMORY, 0, bg=True)
         self.assertEqual(v[:2], ['out_of_memory', 'oom-line'])

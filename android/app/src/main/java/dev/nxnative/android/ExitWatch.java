@@ -207,7 +207,7 @@ final class ExitWatch {
         int reason = e == null ? ExitNotice.NONE : e.getReason(), status = e == null ? 0 : e.getStatus();
         String desc = e == null ? null : e.getDescription();
         String why = ExitNotice.cause(rec, reason, status, desc, bg, tail(logOf(c, rec), 32 * 1024));
-        if (why != null && !bg && ExitNotice.memoryKill(reason, desc)) Prefs.memoryKilled(c, rec.get("title"));   // its next start has RAM saver on, unless the player chose
+        if (why != null && !bg && ExitNotice.memoryKill(reason, status, desc)) Prefs.memoryKilled(c, rec.get("title"));   // its next start has RAM saver on, unless the player chose
         return why == null ? null : new End(why, reason, status, desc, bg, e == null ? 0 : e.getRss());
     }
 
@@ -243,7 +243,7 @@ final class ExitWatch {
             LogDigest d = newDigest(c);
             d.readTail(log, LogDigest.TAIL_BYTES);
             LogDigest.Verdict v = d.verdict(rec, end.reason, end.status, end.desc, end.background);
-            Files.write(digestOf(log).toPath(), d.render(v).getBytes(StandardCharsets.UTF_8));
+            d.save(v, digestOf(log));
             return v;
         } catch (IOException | RuntimeException e) {
             return null;   // no digest: the notice keeps its sentence
@@ -303,7 +303,8 @@ final class ExitWatch {
             LogDigest.Verdict v = digest(a, log, rec, end);
             // Check the next launch's files off the UI thread. Keep this result in memory only.
             String id = rec.get("title");
-            FixFinder.Advice advice = FixFinder.advice(ExitNotice.memoryKill(end.reason, end.desc), end.background, v == null ? null : v.kind);
+            boolean killed = ExitNotice.memoryKill(end.reason, end.status, end.desc);
+            FixFinder.Advice advice = FixFinder.advice(killed, end.background, v == null ? null : v.kind);
             String tip = advice == FixFinder.Advice.MEMORY && id != null ? FixOffer.memoryTip(a, id) : "";
             boolean offer = advice != FixFinder.Advice.NONE && tip.isEmpty();
             if (offer && v != null && id != null && !"1".equals(rec.get("soft_textures"))) {

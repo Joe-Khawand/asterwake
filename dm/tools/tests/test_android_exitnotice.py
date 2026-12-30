@@ -109,6 +109,10 @@ class ExitNotice(unittest.TestCase):
         self.assertEqual(self.cause(RUN, SIGNALED, 9, 'lmk'), mem)                               # phones that report the low-memory killer as a signal
         for desc in ('lmkd', 'LowMemoryKiller', 'low_memory', 'oom-kill', 'OOM killer', 'out of memory'):
             self.assertEqual(self.cause(RUN, SIGNALED, 9, desc), mem, desc)
+        for reason in (0, 13):
+            self.assertEqual(self.cause(RUN, reason, 0, 'lmkd'), mem)
+        for reason, status in [(SIGNALED, 6), (SIGNALED, 11), (ANR, 0), (EXIT_SELF, 134)]:
+            self.assertEqual(self.cause(RUN, reason, status, 'Scudo OOM'), self.cause(RUN, reason, status))
         for desc in ('boom', 'zoom service', 'oom_score_adj=0'):
             self.assertEqual(self.cause(RUN, SIGNALED, 9, desc), self.cause(RUN, SIGNALED, 9), desc)
         self.assertTrue(self.cause(RUN, LOW_MEMORY, bg=True).startswith('Android closed it while it was in the background'))

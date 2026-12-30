@@ -36,7 +36,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -491,9 +490,7 @@ public final class ReadinessActivity extends Activity {
 
     /** An end for memory: Android's low-memory reason, or a kill whose description names the low-memory killer (phones without the reason report a signal) */
     private static boolean memoryKill(ApplicationExitInfo e) {
-        if (e.getReason() == ApplicationExitInfo.REASON_LOW_MEMORY) return true;
-        String d = e.getDescription();
-        return d != null && (d.contains("lmk") || d.toLowerCase(Locale.ROOT).contains("low memory"));
+        return ExitNotice.memoryKill(e.getReason(), e.getStatus(), e.getDescription());
     }
 
     private static String exitName(int reason) {

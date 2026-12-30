@@ -93,10 +93,11 @@ final class ExitNotice {
     private static final Pattern MEMORY_KILL = Pattern.compile(
             "(?i)\\b(?:(?:lmkd?|low[ _-]?mem(?:ory)?|oom)(?:[ _-]?kill(?:er|ed)?)?|out[ _-]of[ _-]memory)\\b");
 
-    static boolean memoryKill(int reason, String desc) {
+    static boolean memoryKill(int reason, int status, String desc) {
         if (reason == LOW_MEMORY) return true;
-        // An allocator abort or Java exception can mention OOM and still have a useful crash trace.
-        return reason != CRASH && reason != CRASH_NATIVE && desc != null && MEMORY_KILL.matcher(desc).find();
+        // A signal other than SIGKILL, a crash, or an ANR can mention memory without being a kill.
+        boolean ambiguous = reason == UNKNOWN || reason == OTHER || reason == SIGNALED && status == 9;
+        return ambiguous && desc != null && MEMORY_KILL.matcher(desc).find();
     }
 
     /** What the host measured of a game's memory on this device (Prefs.memoryNote; vka_lowram.h vklr_need): nothing yet, it reached 70 % of RAM, or it stayed under half */
@@ -139,7 +140,7 @@ final class ExitNotice {
             return rc == null || rc.equals("0") ? null : HOST_ERROR();
         }
         // state=running: the process ended without the app seeing it
-        if (memoryKill(reason, desc)) return background ? MEMORY_BG() : MEMORY();
+        if (memoryKill(reason, status, desc)) return background ? MEMORY_BG() : MEMORY();
         switch (reason) {
             case ANR: return ANR_TEXT();
             case EXCESSIVE_RESOURCE_USAGE: return RESOURCES();
