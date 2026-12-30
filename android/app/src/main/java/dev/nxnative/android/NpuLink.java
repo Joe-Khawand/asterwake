@@ -9,8 +9,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /** Bound for the single game's process. The service is never started during discovery. */
-final class NpuLink implements ServiceConnection {
-    static final String PACKAGE = "dev.asterwake.support";
+public final class NpuLink implements ServiceConnection {
+    public static final String PACKAGE = "dev.asterwake.support";
     private static final ComponentName SERVICE = new ComponentName(PACKAGE, PACKAGE + ".Engine");
     private static final NpuLink instance = new NpuLink();
     private final CountDownLatch connected = new CountDownLatch(1);
@@ -18,9 +18,9 @@ final class NpuLink implements ServiceConnection {
     private boolean bound;
     private static native void attach();
 
-    enum State { READY, INSTALL, UNTRUSTED }
+    public enum State { READY, INSTALL, UNTRUSTED }
 
-    static State state(Context c) {
+    public static State state(Context c) {
         PackageManager pm = c.getPackageManager();
         try {
             android.content.pm.PackageInfo info = pm.getPackageInfo(PACKAGE, 0);

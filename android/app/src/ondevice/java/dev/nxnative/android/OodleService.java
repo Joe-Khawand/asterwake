@@ -1,5 +1,7 @@
 package dev.nxnative.android;
 
+import dev.nxnative.android.library.GameHost;
+
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;

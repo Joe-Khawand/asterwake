@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include "mlfg_arch.h"
 
-JNIEXPORT jint JNICALL Java_dev_nxnative_android_NpuDevice_graphArch(JNIEnv *env, jclass cls) {
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_devices_NpuDevice_graphArch(JNIEnv *env, jclass cls) {
     (void)env;
     (void)cls;
     return mlfg_device_arch();
@@ -53,7 +53,7 @@ done:
     return passed;
 }
 
-JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_NpuDevice_canLoadFastRpc(JNIEnv *env, jclass cls) {
+JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_devices_NpuDevice_canLoadFastRpc(JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
     // Both packaged graphics implementations require the app-visible vendor transport.
     void *lib = dlopen("libcdsprpc.so", RTLD_NOW | RTLD_LOCAL);
@@ -62,7 +62,7 @@ JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_NpuDevice_canLoadFastRpc(JN
     return JNI_TRUE;
 }
 
-JNIEXPORT jobjectArray JNICALL Java_dev_nxnative_android_NpuDevice_testDrivers(JNIEnv *env, jclass cls) {
+JNIEXPORT jobjectArray JNICALL Java_dev_nxnative_android_devices_NpuDevice_testDrivers(JNIEnv *env, jclass cls) {
     (void)cls;
     uint32_t count = 0;
     if (ANeuralNetworks_getDeviceCount(&count) || count > INT32_MAX) return NULL;

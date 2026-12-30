@@ -1,5 +1,35 @@
 package dev.nxnative.android;
 
+import dev.nxnative.android.base.App;
+import dev.nxnative.android.base.Tx;
+import dev.nxnative.android.formats.Nup;
+import dev.nxnative.android.library.AppStorage;
+import dev.nxnative.android.library.BuildCheck;
+import dev.nxnative.android.library.ComputeProgress;
+import dev.nxnative.android.library.DumpCheck;
+import dev.nxnative.android.library.DumpLayout;
+import dev.nxnative.android.library.Edition;
+import dev.nxnative.android.library.GpuCacheLease;
+import dev.nxnative.android.library.Job;
+import dev.nxnative.android.library.Outputs;
+import dev.nxnative.android.library.PackLock;
+import dev.nxnative.android.library.PackPolicy;
+import dev.nxnative.android.library.PickedNup;
+import dev.nxnative.android.library.Playable;
+import dev.nxnative.android.library.PrepareLine;
+import dev.nxnative.android.library.PrepareProgress;
+import dev.nxnative.android.library.PrepareQueue;
+import dev.nxnative.android.library.PrepareText;
+import dev.nxnative.android.library.SaveStore;
+import dev.nxnative.android.library.ShaderLibs;
+import dev.nxnative.android.prepare.GpuPrepareService;
+import dev.nxnative.android.prepare.Ondevice;
+import dev.nxnative.android.prepare.PackEngine;
+import dev.nxnative.android.prepare.PrepareResumeActivity;
+import dev.nxnative.android.prepare.ShaderResults;
+import dev.nxnative.android.settings.Prefs;
+import dev.nxnative.android.updates.ExitWatch;
+
 import android.app.ActivityManager;
 import android.app.Application;
 import android.app.ApplicationExitInfo;
@@ -65,17 +95,17 @@ import java.util.regex.Pattern;
  * The launcher binds with a Messenger (MSG_REGISTER with replyTo) and gets MSG_STATE messages, data "job" = job.json's text, as the job changes.
  */
 public final class PackService extends Service {
-    static final String ACTION_START = "dev.nxnative.android.pack.START", ACTION_PAUSE = "dev.nxnative.android.pack.PAUSE";
-    static final String ACTION_RESUME_QUEUE = "dev.nxnative.android.pack.RESUME_QUEUE", ACTION_CANCEL_QUEUED = "dev.nxnative.android.pack.CANCEL_QUEUED";
-    static final String ACTION_QUEUE_FIRST = "dev.nxnative.android.pack.QUEUE_FIRST";
-    static final String EXTRA_PLAIN_START = "plain_start";
-    static final String EXTRA_AUTOMATIC = "automatic";
-    static final String EXTRA_RESUME_REPLY = "resume_reply";
-    static final String ACTION_GPU_RECHECK = "dev.nxnative.android.pack.GPU_RECHECK", EXTRA_RECHECK_REPLY = "recheck_reply";
-    static final String EXTRA_JOB = "job";
+    public static final String ACTION_START = "dev.nxnative.android.pack.START", ACTION_PAUSE = "dev.nxnative.android.pack.PAUSE";
+    public static final String ACTION_RESUME_QUEUE = "dev.nxnative.android.pack.RESUME_QUEUE", ACTION_CANCEL_QUEUED = "dev.nxnative.android.pack.CANCEL_QUEUED";
+    public static final String ACTION_QUEUE_FIRST = "dev.nxnative.android.pack.QUEUE_FIRST";
+    public static final String EXTRA_PLAIN_START = "plain_start";
+    public static final String EXTRA_AUTOMATIC = "automatic";
+    public static final String EXTRA_RESUME_REPLY = "resume_reply";
+    public static final String ACTION_GPU_RECHECK = "dev.nxnative.android.pack.GPU_RECHECK", EXTRA_RECHECK_REPLY = "recheck_reply";
+    public static final String EXTRA_JOB = "job";
     /** ACTION_PAUSE's sender, for the logs (a job paused with reason "user"): notification, launcher or adb; missing = an intent from elsewhere */
-    static final String EXTRA_FROM = "from";
-    static final int MSG_REGISTER = 1, MSG_UNREGISTER = 2, MSG_STATE = 3;
+    public static final String EXTRA_FROM = "from";
+    public static final int MSG_REGISTER = 1, MSG_UNREGISTER = 2, MSG_STATE = 3;
     private static final String TAG = "nxpack", CHANNEL = "pack";
     private static final int NOTE = 1;
     /** Starts of one step the process may not live through before the job fails (Job.start) */
@@ -181,7 +211,7 @@ public final class PackService extends Service {
 
     // Extras do not distinguish notification actions. Use the immutable parts of Job.sameRequest
     // so an old action cannot take on a different target when this notification is replaced.
-    static String identifier(Job j) {
+    public static String identifier(Job j) {
         String key = j.file + "\0" + j.created() + "\0" + j.titleId() + "\0" + j.dump() + "\0" + j.pack()
                 + "\0" + j.version() + "\0" + j.program() + "\0" + j.buildKey();
         return java.util.Base64.getEncoder().encodeToString(Nup.sha256().digest(key.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
@@ -412,17 +442,17 @@ public final class PackService extends Service {
         policy();
     }
 
-    static boolean joinsChargingQueue(Context c, Job j, boolean automatic) {
+    public static boolean joinsChargingQueue(Context c, Job j, boolean automatic) {
         PrepareQueue.Line line = PrepareLine.queue(c);
         return line.charging && (automatic || !j.file.getPath().equals(line.get(0)));
     }
 
-    static Job queuedJob(Context c, String path) throws IOException {
+    public static Job queuedJob(Context c, String path) throws IOException {
         return Job.queued(new File(path), PrepareLine.queue(c).requests.get(path));
     }
 
     /** Settings' removal worker must see the service's queue change before deleting the pack. */
-    static boolean removeQueued(Context c, Job selected) {
+    public static boolean removeQueued(Context c, Job selected) {
         String path = selected.file.getPath();
         java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
         try {
@@ -1177,7 +1207,7 @@ public final class PackService extends Service {
     }
 
     /** Home (j == null) only updates playable packs. A finished preparation also makes missing ones. Off the main thread. */
-    static List<Job> otherPrograms(Context c, File dump, Job j) {
+    public static List<Job> otherPrograms(Context c, File dump, Job j) {
         List<Job> out = new ArrayList<>();
         for (int n : DumpLayout.programs(dump)) {
             try {
@@ -2282,7 +2312,7 @@ public final class PackService extends Service {
         return b.build();
     }
 
-    static int shaderWorkerLimit(Context c, int requested) {
+    public static int shaderWorkerLimit(Context c, int requested) {
         android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
         c.getSystemService(android.app.ActivityManager.class).getMemoryInfo(m);
         return PackPolicy.shaderWorkers(requested, Runtime.getRuntime().availableProcessors(), m.availMem, m.threshold, m.lowMemory);

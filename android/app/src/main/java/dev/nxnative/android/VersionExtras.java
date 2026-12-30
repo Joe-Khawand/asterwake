@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * How a version starts without a pick (sizes, inHand, window) is the size it was tuned to, where the first start of Fast or Sharp would draw a larger or a much smaller one.
  * The table comes from the games' profiles (dm/games/version_extras.py), by the main module's build ID. No Android classes.
  */
-final class VersionExtras {
+public final class VersionExtras {
     // <table: dm/games/version_extras.py>
     private static final String[][] TABLE = {
         {"94ceae325c205c4b9d6f7235552f28fd", "", "", "", "", "", "", "", "", "", "DM_FPS_TARGET=60 DM_PRESENT_INTERVAL=display"},   // Pokémon Brilliant Diamond
@@ -71,13 +71,13 @@ final class VersionExtras {
 
     final String resolution, scenes, variants, gates, aspects, cheats;   // as Profile's fields of these names; gates: the module whose fixups say that the shapes' gates are in place
     final String env;             // an environment line of every start, no choice: a film decoder; empty: none
-    final String sizes, window;   // sizes: "<Sharp>/<Fast>" 3D scene pixels, for DM_AUTO_SIZES; window: DM_WINDOW_SIZE; empty: none
-    final boolean inHand, touch;  // starts in handheld mode: with its sizes (DM_OPMODE=0), or for its touch screen at the docked size (DM_START_IN_HAND)
-    final String fps60;          // the environment of a start at 60 fps where the game itself holds 30; empty: the version has none
-    final boolean hand60;        // and that start is in handheld mode
+    public final String sizes, window;   // sizes: "<Sharp>/<Fast>" 3D scene pixels, for DM_AUTO_SIZES; window: DM_WINDOW_SIZE; empty: none
+    public final boolean inHand, touch;  // starts in handheld mode: with its sizes (DM_OPMODE=0), or for its touch screen at the docked size (DM_START_IN_HAND)
+    public final String fps60;          // the environment of a start at 60 fps where the game itself holds 30; empty: the version has none
+    public final boolean hand60;        // and that start is in handheld mode
     final boolean main60;        // and it needs a second main, made by the preparation (fps60Ready)
-    final boolean fixed60;       // whose patches hold 60 only: another rate is a start from the game's own main. The others change their rate while they run
-    final boolean drs, measured;   // measured: the game steps its world by the frame rate it is told, so it can hold 45 and 40 fps (DM_SEAD_STEP=rate)
+    public final boolean fixed60;       // whose patches hold 60 only: another rate is a start from the game's own main. The others change their rate while they run
+    public final boolean drs, measured;   // measured: the game steps its world by the frame rate it is told, so it can hold 45 and 40 fps (DM_SEAD_STEP=rate)
 
     private VersionExtras(String[] c) {
         resolution = c[1]; drs = !c[2].isEmpty(); scenes = c[3]; variants = c[4]; measured = !c[6].isEmpty(); env = c[8]; cheats = c[9]; hand60 = c[10].startsWith("hand "); main60 = c[10].contains("main "); fixed60 = c[10].contains("fixed "); fps60 = c[10].substring(Math.max(0, c[10].indexOf("DM_")));
@@ -139,7 +139,7 @@ final class VersionExtras {
     }
 
     /** The cheat file of a pack (Cheats.packFile), or the one known for this build, put where a pack has it; null when there is none */
-    static File cheatFile(File packDir, String build16) {
+    public static File cheatFile(File packDir, String build16) {
         if (packDir == null || build16 == null) return null;
         File f = new File(new File(packDir, "cheats"), build16 + ".txt");
         if (f.isFile()) return f;

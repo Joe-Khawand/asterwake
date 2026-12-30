@@ -11,7 +11,7 @@ static void fail(JNIEnv *env, const char *message) {
     if (cls) (*env)->ThrowNew(env, cls, message);
 }
 
-JNIEXPORT void JNICALL Java_dev_nxnative_android_Ncz_00024ZstdStream_inflate(
+JNIEXPORT void JNICALL Java_dev_nxnative_android_formats_Ncz_00024ZstdStream_inflate(
         JNIEnv *env, jclass cls, jobject src, jlong pos, jlong length, jlong expected, jobject sink) {
     (void)cls;
     if (pos < 0 || length <= 0 || length > INT64_MAX - pos || expected <= 0) {

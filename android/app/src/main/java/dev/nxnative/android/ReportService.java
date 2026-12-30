@@ -1,5 +1,11 @@
 package dev.nxnative.android;
 
+import dev.nxnative.android.updates.ExitWatch;
+import dev.nxnative.android.updates.ReportData;
+import dev.nxnative.android.updates.ReportEvidence;
+import dev.nxnative.android.updates.ReportQueue;
+import dev.nxnative.android.updates.Reports;
+
 import android.app.job.JobInfo;
 import android.app.job.JobParameters;
 import android.app.job.JobScheduler;
@@ -33,7 +39,7 @@ public final class ReportService extends JobService {
     private static ReportQueue queue;
     private volatile JobParameters running;
 
-    static synchronized ReportQueue queue(Context c) {
+    public static synchronized ReportQueue queue(Context c) {
         if (queue == null) {
             String host = BuildConfig.NX_REPORT_URL.replace("https://", "").replace("/", "");
             queue = new ReportQueue(new File(c.getNoBackupFilesDir(), "reports/" + host));
@@ -41,7 +47,7 @@ public final class ReportService extends JobService {
         return queue;
     }
 
-    static void resume(Context c) {
+    public static void resume(Context c) {
         if (!Reports.enabled()) return;
         Context app = c.getApplicationContext();
         UPLOAD.execute(() -> schedule(app, 0));
@@ -65,7 +71,7 @@ public final class ReportService extends JobService {
         }
     }
 
-    static void automatic(Context context, File log, Map<String, String> record, ExitWatch.End end) {
+    public static void automatic(Context context, File log, Map<String, String> record, ExitWatch.End end) {
         if (!Reports.enabled() || end == null || log == null
                 || !ReportEvidence.automaticCandidate(record, end.reason, end.status, end.desc)) return;
         Context c = context.getApplicationContext();

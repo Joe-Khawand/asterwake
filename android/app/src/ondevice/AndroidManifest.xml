@@ -8,12 +8,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application>
-        <service android:name=".ModBuildService" android:exported="false" android:process=":pack" android:foregroundServiceType="dataSync" />
+        <service android:name=".prepare.ModBuildService" android:exported="false" android:process=":pack" android:foregroundServiceType="dataSync" />
         <service android:name=".OodleService" android:exported="false" android:process=":oodle" />
         <service android:name=".NxConvertService" android:exported="false" android:process=":nx_convert" />
-        <service android:name=".GpuPrepareService" android:exported="false" android:process=":gpu_prepare" />
+        <service android:name=".prepare.GpuPrepareService" android:exported="false" android:process=":gpu_prepare" />
         <activity
-            android:name=".PrepareResumeActivity"
+            android:name=".prepare.PrepareResumeActivity"
             android:exported="false"
             android:process=":pack"
             android:noHistory="true"
@@ -35,7 +35,7 @@
         <!-- Builds the shaders a running game asked for and its library lacks (LayerService): the same process as the Prepare job, so the packer's Python is loaded once.
              dataSync: the sampled-keep check runs in the foreground (with no game in front, a plain started service is stopped and its process frozen mid-check) -->
         <service
-            android:name=".LayerService"
+            android:name=".prepare.LayerService"
             android:exported="false"
             android:process=":pack"
             android:foregroundServiceType="dataSync" />
