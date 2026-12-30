@@ -280,5 +280,12 @@ public final class GpuSetup {
     }
 
     public boolean layerReady() { return layerReady; }
-    public void startingHost() { nativeStartAttempted = true; }
+
+    /** played: the game, its pack and its shader cache. The cached files of everything else go while the host starts, well before the game loads (PackPolicy.cachedByJobs) */
+    public void startingHost(File files, File... played) {
+        nativeStartAttempted = true;
+        new Thread(() -> {
+            for (File f : PackPolicy.cachedByJobs(files, java.util.Arrays.asList(played))) Native.dropCache(f.getPath());
+        }, "nx-file-cache").start();
+    }
 }

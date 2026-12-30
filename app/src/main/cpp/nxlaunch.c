@@ -529,6 +529,10 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_start(JNIEnv *env, jclas
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_note(JNIEnv *env, jclass cls, jstring line) {   // a launcher line into the same log
     (void)cls; char *s = jstr(env, line); fprintf(stderr, "[nxlaunch] %s\n", s); free(s);
 }
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_dropCache(JNIEnv *env, jclass cls, jstring path) {
+    (void)cls; char *s = jstr(env, path); int fd = s ? open(s, O_RDONLY | O_CLOEXEC) : -1; free(s);
+    if (fd >= 0) { posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED); close(fd); }
+}
 
 // ---- Surface, input and lifecycle, forwarded when the host has the entry points ----
 JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_setSurface(JNIEnv *env, jclass cls, jobject surface) {

@@ -43,6 +43,9 @@ public final class Native {
     /** A launcher line in the host's log. */
     public static native void note(String line);
 
+    /** Takes a file out of Android's file cache, without a change to the file. */
+    public static native void dropCache(String path);
+
     /** The game screen's surface for the host (nxhost_set_window), null when it goes. */
     public static native void setSurface(Surface surface);
 

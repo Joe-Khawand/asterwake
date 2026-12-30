@@ -392,7 +392,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
             String[] args = {"nxhost", packDir.getPath()};
             launch.tagRun();
-            gpu.startingHost();
+            gpu.startingHost(files, game, packDir, temp);
             int r = Native.start(args, launch.lines(), log.getPath(), files.getPath());
             if (r != 0) throw new IOException("the host did not start (" + r + (r == -1 ? ": a start was already tried in this process" : "") + ")");
             if (stopped) pauseAfterReturn();

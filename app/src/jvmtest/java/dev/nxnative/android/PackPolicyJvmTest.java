@@ -35,6 +35,12 @@ public final class PackPolicyJvmTest {
                 continue;
             }
             if (f[0].equals("holds")) { System.out.println(PackPolicy.holdsForPlay(f[1], Long.parseLong(f[2]))); continue; }
+            if (f[0].equals("cached")) {   // cached <files> <played>...
+                java.util.List<java.io.File> played = new java.util.ArrayList<>();
+                for (int i = 2; i < f.length; i++) played.add(new java.io.File(f[1], f[i]));
+                for (java.io.File x : PackPolicy.cachedByJobs(new java.io.File(f[1]), played)) System.out.println(x.getPath().substring(f[1].length() + 1));
+                continue;
+            }
             if (f[0].equals("further")) { System.out.println(PackPolicy.further(Long.parseLong(f[1]), Long.parseLong(f[2]), Long.parseLong(f[3]))); continue; }
             if (f[0].equals("shaders")) {
                 System.out.println(PackPolicy.shaderWorkers(Integer.parseInt(f[1]), Integer.parseInt(f[2]), Long.parseLong(f[3]) << 20,

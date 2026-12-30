@@ -169,6 +169,15 @@ class Job {
         out = self.run_on('holds app:pack 1833000', 'holds app:pack 107000', 'holds app:gpu_prepare 50000', 'holds app:nx_convert 2000000', 'holds app 900000', 'holds app:game 9000000')
         self.assertEqual(out[:-1], ['true', 'false', 'true', 'true', 'false', 'false'])
 
+    def test_a_starting_game_keeps_only_its_own_files_cached(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name, mb in [('games/a.nup', 20), ('games/b.nup', 20), ('packs/a/shaders/lib', 20), ('packs/b/shaders/lib', 20), ('packs/b/small', 1), ('temp/a/cache', 20), ('temp/b/cache', 20), ('saves/b', 20)]:
+                path = Path(root, name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open('wb') as f: f.truncate(mb << 20)
+            out = self.run_on(f'cached {root} games/a.nup packs/a temp/a')
+        self.assertEqual(sorted(out[:-1]), ['games/b.nup', 'packs/b/shaders/lib', 'temp/b/cache'])
+
     def test_a_charging_job_goes_on_only_after_the_time_limit(self):   # API level, state, reason. "running": Android ended the process in the middle of such a job
         cases = [('35 paused timeout', True), ('37 paused refused', True), ('37 running -', True), ('34 paused refused', False), ('33 running -', False),
                  ('37 paused user', False), ('37 paused battery', False), ('37 done -', False), ('37 failed -', False)]

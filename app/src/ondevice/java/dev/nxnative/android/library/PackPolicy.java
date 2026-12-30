@@ -1,5 +1,8 @@
 package dev.nxnative.android.library;
 
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -66,6 +69,26 @@ public final class PackPolicy {
     public static boolean holdsForPlay(String process, long privateKb) {
         if (process.endsWith(":gpu_prepare")) return true;
         return (process.endsWith(":pack") || process.endsWith(":oodle") || process.endsWith(":nx_convert")) && privateKb > LEFT_KB;
+    }
+
+    private static final long CACHED_BYTES = 16L << 20;
+
+    /**
+     * The app's large files that a starting game does not read: other games, their packs and shader caches. A job that ran just before leaves gigabytes of them in Android's file cache,
+     * and Android clears that too slowly for a loading game: it closed Home, the paused job and other apps with 7 GB of it left (GpuSetup)
+     */
+    public static List<File> cachedByJobs(File files, List<File> played) {
+        List<File> out = new ArrayList<>(), dirs = new ArrayList<>();
+        for (String dir : new String[] {"games", "packs", "temp"}) dirs.add(new File(files, dir));
+        while (!dirs.isEmpty()) {
+            File[] entries = dirs.remove(dirs.size() - 1).listFiles();
+            if (entries != null) for (File f : entries) {
+                if (played.contains(f)) continue;
+                if (f.isDirectory()) dirs.add(f);
+                else if (f.length() >= CACHED_BYTES) out.add(f);
+            }
+        }
+        return out;
     }
 
     /** The process's own memory in kB, also what is in swap: RssAnon + VmSwap of /proc/self/status */
