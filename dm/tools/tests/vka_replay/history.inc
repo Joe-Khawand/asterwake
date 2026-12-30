@@ -160,6 +160,19 @@ static void automatic_detail(void) {
     g_live = images;
     g_nlive = 1;
     g_img_bytes = image.bytes;
+    // A break in monitoring must also break a run of tight samples.
+    for (int i = 1; i < VKSOFT_AUTO_RUN; i++) {
+        frame += 60;
+        image.last_frame = frame;
+        img_limit_update(frame, cfg);
+    }
+    assert(g_soft_tight == VKSOFT_AUTO_RUN - 1 && !soft_on());
+    set_number("DM_VK_TEX_SOFT_AUTO", 0);
+    frame += 60;
+    image.last_frame = frame;
+    img_limit_update(frame, cfg);
+    assert(!g_soft_tight && !soft_on());
+    set_number("DM_VK_TEX_SOFT_AUTO", 1);
     unsigned generation = vka_env_gen;
     for (int i = 0; i < VKSOFT_AUTO_RUN; i++) {
         assert(!soft_on());

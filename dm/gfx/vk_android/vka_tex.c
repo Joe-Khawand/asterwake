@@ -3751,9 +3751,14 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
     }
     g_img_lim = lim; g_img_ws = in.ws_bytes;
     // A scene change trims old images even with RAM to spare. Its temporary limit can't predict what will fit next.
-    if (load) g_soft_tight = 0;
-    else if (VKA_ENV("DM_VK_TEX_SOFT_AUTO", 1) && !g_soft_auto && (g_soft_tight = vksoft_auto(g_soft_tight, in.ws_bytes, cap ? uncapped : lim)) >= VKSOFT_AUTO_RUN) {
-        g_soft_auto = 1; VLOGQ(tex, "soft textures: Automatic threshold reached, the scene's images take %.0f MiB of the %.0f MiB cache limit (DM_VK_TEX_SOFT_AUTO)", in.ws_bytes / 1048576.0, (cap ? uncapped : lim) / 1048576.0);
+    if (load || !VKA_ENV("DM_VK_TEX_SOFT_AUTO", 1)) g_soft_tight = 0;
+    else if (!g_soft_auto) {
+        uint64_t room = cap ? uncapped : lim;
+        g_soft_tight = vksoft_auto(g_soft_tight, in.ws_bytes, room);
+        if (g_soft_tight >= VKSOFT_AUTO_RUN) {
+            g_soft_auto = 1;
+            VLOGQ(tex, "soft textures: Automatic threshold reached, the scene's images take %.0f MiB of the %.0f MiB cache limit (DM_VK_TEX_SOFT_AUTO)", in.ws_bytes / 1048576.0, room / 1048576.0);
+        }
     }
     if (saver_log_due) { saver_log_ns = tnow; img_saver_log(); }
     uint64_t d = lim > old ? lim - old : old - lim;
