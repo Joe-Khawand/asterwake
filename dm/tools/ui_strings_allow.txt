@@ -51,6 +51,8 @@ main/java/dev/nxnative/android/DriverFetch.java	GitHub's answer could not be rea
 main/java/dev/nxnative/android/DriverFetch.java	the zip is larger than 512 MB: not a driver package
 main/java/dev/nxnative/android/DriverFetch.java	the download is larger than 512 MB: not a driver package
 main/java/dev/nxnative/android/DriverFetch.java	Reading the releases of 
+# Exit reasons parsed from Android diagnostics. These expressions are never displayed.
+main/java/dev/nxnative/android/ExitNotice.java	(?i)\\b(?:(?:lmkd?|low[ _-]?mem(?:ory)?|oom)(?:[ _-]?kill(?:er|ed)?)?|out[ _-]of[ _-]memory)\\b
 main/java/dev/nxnative/android/ExitNotice.java	(?i:out of memory)|scudo::reportMapError|terminating due to uncaught exception .{0,256}bad_alloc
 main/java/dev/nxnative/android/GameLanguage.java	zh-Hans
 main/java/dev/nxnative/android/GameLanguage.java	zh-Hant
