@@ -177,12 +177,31 @@ final class ReportEvidence {
         return false;
     }
 
+    // Rule out known stops before starting a log scan, especially after a low-memory kill.
     // The host can write a full crash block before the process dies, leaving state=running.
-    // A signal alone is not evidence of a crash. Match the handler's signal or _exit(128 + signal).
-    private static boolean confirmed(LogDigest d, Map<String, String> record, int reason, int status, String description) {
+    static boolean automaticCandidate(Map<String, String> record, int reason, int status, String description) {
         String state = record.get("state");
         if (ExitNotice.stopRequested(record) || !("running".equals(state) || "native".equals(state) || "java".equals(state))
                 || ExitNotice.memoryKill(reason, description)) return false;
+        return switch (reason) {
+            case ExitNotice.CRASH, ExitNotice.CRASH_NATIVE, ExitNotice.NONE, ExitNotice.UNKNOWN -> true;
+            case ExitNotice.SIGNALED -> faultSignal(status);
+            case ExitNotice.EXIT_SELF -> faultSignal(status - 128);
+            default -> false;
+        };
+    }
+
+    private static boolean faultSignal(int signal) {
+        // Only the fault signals handled in nxlaunch.c, never a watchdog or a process kill.
+        return switch (signal) {
+            case 4, 5, 6, 7, 8, 11 -> true;
+            default -> false;
+        };
+    }
+
+    // A signal alone is not evidence of a crash. Match the handler's signal or _exit(128 + signal).
+    private static boolean confirmed(LogDigest d, Map<String, String> record, int reason, int status, String description) {
+        if (!automaticCandidate(record, reason, status, description)) return false;
         int signal;
         switch (reason) {
             case ExitNotice.CRASH, ExitNotice.CRASH_NATIVE -> { return true; }
@@ -195,12 +214,8 @@ final class ReportEvidence {
             case ExitNotice.EXIT_SELF -> signal = status - 128;
             default -> { return false; }
         }
-        // Only the fault signals handled in nxlaunch.c, never a watchdog or a process kill.
-        return switch (signal) {
-            case 4, 5, 6, 7, 8, 11 -> d.crash != null ? d.crash.sig == signal
-                    : "native".equals(state) && Integer.toString(signal).equals(record.get("sig"));
-            default -> false;
-        };
+        return faultSignal(signal) && (d.crash != null ? d.crash.sig == signal
+                : "native".equals(record.get("state")) && Integer.toString(signal).equals(record.get("sig")));
     }
 
     static Game game(LogDigest d, String title, String log, Map<String, String> record,

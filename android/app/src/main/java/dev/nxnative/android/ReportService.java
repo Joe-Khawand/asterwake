@@ -66,7 +66,8 @@ public final class ReportService extends JobService {
     }
 
     static void automatic(Context context, File log, Map<String, String> record, ExitWatch.End end) {
-        if (!Reports.enabled() || end == null || log == null) return;
+        if (!Reports.enabled() || end == null || log == null
+                || !ReportEvidence.automaticCandidate(record, end.reason, end.status, end.desc)) return;
         Context c = context.getApplicationContext();
         new Thread(() -> {
             try {

@@ -470,14 +470,22 @@ public final class ReportJvmTest {
                 ExitNotice.NONE, 0, "", false, Source.EXIT_PROMPT);
         check(!ExitNotice.pending(restored) && previous.end.equals("crash") && previous.digest.contains("[report] source exit prompt"),
                 "a restored task can still report an exit that was already shown");
-        for (int reason : new int[]{ExitNotice.LOW_MEMORY, ExitNotice.ANR, ExitNotice.USER_REQUESTED, ExitNotice.PACKAGE_UPDATED})
+        Map<String, String> running = Map.of("state", "running");
+        check(ReportEvidence.automaticCandidate(running, ExitNotice.NONE, 0, null), "a missing exit may still have a crash log");
+        check(!ReportEvidence.automaticCandidate(running, ExitNotice.SIGNALED, 9, null)
+                && !ReportEvidence.automaticCandidate(running, ExitNotice.UNKNOWN, 0, "lmkd"),
+                "a killed process should not start an automatic log scan");
+        for (int reason : new int[]{ExitNotice.LOW_MEMORY, ExitNotice.ANR, ExitNotice.USER_REQUESTED, ExitNotice.PACKAGE_UPDATED}) {
+            check(!ReportEvidence.automaticCandidate(running, reason, 0, null), "non-crash exit started a scan");
             reject(() -> game(rules, Source.AUTOMATIC, nativeCrash, "running", reason, 0));
+        }
         for (String state : new String[]{"host_exit", "stopped"})
             reject(() -> game(rules, Source.AUTOMATIC, nativeCrash, state, ExitNotice.CRASH_NATIVE, 11));
         // A teardown fault is useful in a manual report, but Stop disallows automatic delivery.
         for (String state : new String[]{"native", "java"}) {
             Map<String, String> late = ExitNotice.parse("state=running\nstate=stopped\nstate=" + state + "\n");
             String log = state.equals("native") ? nativeCrash : javaCrash;
+            check(!ReportEvidence.automaticCandidate(late, ExitNotice.NONE, 0, ""), "scanning after Stop");
             reject(() -> ReportEvidence.game(new LogDigest(rules.rules, rules.noise), TITLE, log, late,
                     ExitNotice.NONE, 0, "", false, Source.AUTOMATIC));
             check(ReportEvidence.exitDetails(late).contains("stopRequested=true") && state.equals(late.get("state")),
