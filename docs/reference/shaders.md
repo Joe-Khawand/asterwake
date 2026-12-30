@@ -2253,6 +2253,14 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Tried without gain:** CPython built with its tail-calling interpreter and ThinLTO in place of the official Android build: the clean-up waits for memory, not for the interpreter.
 - **Open:** the time on a phone. The checker library is part of the pack stage: a stage built before this change keeps the old one, which works with the new tools.
 
+### Looking up definitions and walking long paths during validation
+
+- **Symptom:** large modules with many labels still take a long time to validate during shader translation.
+- **Cause:** SPIRV-Tools repeatedly hashes small instruction IDs, searches the opcode table and scans the active path for each control flow edge.
+- **Fix:** `spirv-tools-flow.patch` indexes common IDs and opcodes, tracks active blocks during the walk and uses postorder to emit dominator edges. Both ID tables are bounded by the module size, declared bound and a fixed cap. Sparse IDs keep the map lookup. When updating SPIRV-Tools, check every caller that iterates the definition map. The pinned validator needs the full map only outside GLSL450.
+- **Check:** the checker used 29% less CPU time over 705 modules from two games on the Mac. Verdicts and diagnostics agreed on 1,426 upstream examples. All 75,171 enabled tests in the six upstream validation and core test binaries passed.
+- **Open:** measure the full translation step on Android with a rebuilt pack stage. Existing stages keep their original validator. The shader library format and version stay the same.
+
 ### The same program translated once for each of its names
 
 - **Symptom:** (Android, Prepare) Metroid Prime 4: Beyond has 267,893 shaders to translate, about 1 h 45 min on the Thor by the rate of its first 21,000.
@@ -2270,3 +2278,12 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Check:** `t_android_shlib` (twins, and entries that only look like them), `dm/tools/tests/test_prepare_split_space.py`, `t_vk_nvn parts` (a pair under other keys costs no part and is drawn at once). (Mac) 2,344 shaders of Ocarina of Time and Kirby Air Riders, three quarters of them copies under other numbers: every entry's hash equal with old and new tools, the library 28 % of the size.
 - **Open:** the time on a phone.
 - **Found on:** Metroid Prime 4: Beyond, Switch 2 Edition.
+
+### Repeated pool searches in large pixel shaders
+
+- **Symptom:** (Android, Prepare, Turnip) Graphics advances very slowly. The same large pixel shader can take seconds to compile in each of several forms.
+- **Cause:** each single-word read through the cached address helper still expands into a search on a cache miss. Even when all the reads hit at draw time, the driver has to compile all those searches. Large shaders with hundreds of nearby reads spend much of this time allocating registers.
+- **Fix:** `vka_spv_rawpages.inc` recognizes the generated single-word helper and groups reads with constant offsets from the same address. Eight or more within a 4 KiB window share the searches for the two pages the window can touch. Only the pool table is read ahead. Each data load stays at its original instruction and checks the bounds of its own mapping. A hole still reads as zero. Physical placements are at least page aligned, so a sparse page can span at most two placements. Other reads keep the existing path.
+- **Resume:** each lookup mode has its own fragment IDs. The pass asks the driver which old parts still work and gives matching parts a new name without copying their data. Play keeps the original settings until the replacements are ready. A checkpoint records each part's ID and checksum so a lost write cannot make a previous version look current.
+- **Check:** `dm/gfx/tests/test_vk_gmem_pages.py` covers ordered reads, sparse boundaries, address carries, loops and unsupported helpers. `t_android_partforms` checks play during a paused upgrade, the size and free space limits, a truncated index and reuse after completion.
+- **Found on:** Resident Evil Requiem.

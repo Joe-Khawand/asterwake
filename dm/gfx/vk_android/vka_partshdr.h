@@ -3,6 +3,10 @@
 #pragma once
 #include "vka_pwlist.h"
 
+// Module choices stored in the settings file. A change can reuse parts that still fit.
+typedef struct { int order, raw_pages, paired_fs; } vka_part_options;
+vka_part_options vka_parts_options(void);
+
 typedef struct { char magic[8]; uint8_t uuid[16]; uint64_t options; uint32_t gkey_size, layout; } vkpt_hdr;
 static inline void vkpt_header(vkpt_hdr *h, const uint8_t uuid[16], uint64_t options) {   // the driver's cache UUID; what its compile options are (vkpt_tu_debug)
     memset(h, 0, sizeof *h); memcpy(h->magic, "NXVKPT02", 8); memcpy(h->uuid, uuid, 16);

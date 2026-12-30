@@ -468,7 +468,17 @@ static VkResult VKAPI_CALL csm_rl(VkDevice d, const VkShaderModuleCreateInfo *ci
     int mode = VKA_ENV("DM_VK_RAWLOAD", V.driver_id == VK_DRIVER_ID_MESA_TURNIP), group = mode == 9 ? 0 : VKA_ENV("DM_VK_RAWGROUP", V.driver_id == VK_DRIVER_ID_MESA_TURNIP);
     if ((!mode && !group) || !ci || !ci->pCode || ci->codeSize < 20) return csm_pfb_(d, ci, a, m);
     size_t on = 0; int calls = 0; char err[200] = "";
-    uint32_t *o = vka_spv_rawload(ci->pCode, ci->codeSize / 4, mode, &on, &calls, err, sizeof err);
+    size_t pn = 0; int pages = 0, reads = 0;
+    uint32_t *p = V.raw_pages ? vka_spv_rawpages(ci->pCode, ci->codeSize / 4, &pn, &pages, &reads) : NULL;
+    uint32_t *o = vka_spv_rawload(p ? p : ci->pCode, p ? pn : ci->codeSize / 4, mode, &on, &calls, err, sizeof err);
+    if (p) {
+        if (o) free(p);
+        else { o = p; on = pn; }
+        static _Atomic uint64_t modules, total;
+        uint64_t n = atomic_fetch_add(&modules, 1) + 1;
+        uint64_t nr = atomic_fetch_add(&total, (uint64_t)reads) + (uint64_t)reads;
+        if (!(n & (n - 1))) VLOGQ(shader, "raw loads: %llu fragment modules share page lookups for %llu reads", (unsigned long long)n, (unsigned long long)nr);
+    }
     if (!o && err[0] && atomic_fetch_add(&g_rl_refused, 1) < 8) VRED("raw loads: a module's wide raw load helper not rewritten (%s): used as it is (DM_VK_RAWLOAD=%d)", err, mode);
     size_t fn = 0; int ifs = 0; uint32_t *fl = group && VKA_ENV("DM_VK_RAWFLAT", 0) ? vka_spv_rawflat(o ? o : ci->pCode, o ? on : ci->codeSize / 4, &fn, &ifs) : NULL;   // (for the groups: alone it gains nothing)
     if (fl) {
@@ -1715,7 +1725,7 @@ typedef struct {
 } import_job;
 // A long Turnip compile holds up to 28,000 memory maps, so one of these runs at a time, beside the small ones. By the SPIR-V it compiles: Kirby Air Riders' 85 shaders of
 // 1.1 MB take 5.8 s each on the Adreno 740, those of 0.4 to 0.6 MB 0.3 s, a few up to 3.2 s
-enum { IMPORT_BIG_BYTES = 768 << 10, IMPORT_PER_WORKER = 8, IMPORT_JOBS = VKPG_CAP_MAX * IMPORT_PER_WORKER };
+enum { IMPORT_BIG_BYTES = 768 << 10, IMPORT_PER_WORKER = 8, IMPORT_JOBS = 100 };   // one checkpoint
 typedef struct { pthread_mutex_t mu; import_job *jobs; int count, big; } import_group;
 
 // The pass's work in order: every compute shader (*compute of them), then with mesh draws through compute (V.memu) the forms a draw can ask of each task and mesh shader, which
@@ -1877,8 +1887,10 @@ static int mesh_lanes_old(const char *path, int set) {
 
 __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit)(void *), void *arg) {
     vka_fp_host("vk-import"); vka_importing = 1;
-    if (!vka_init() || !lib_ready() || g_lib_empty) return -1;
+    atomic_store(&vka_cache_full, 0);   // first pass in the import process
+    if (!vka_init() || !lib_ready() || g_lib_empty) return vka_cache_result(-1);
     int typed = vka_pass_typed(TYPED_PASS);
+    if (vka_cache_full) return -ENOSPC;
     unsigned made = 0, failed = 0, skipped = 0, compute, total = pass_items(NULL, &compute, typed); int partial = 0;
     pass_item *items = malloc((total + 1) * sizeof *items);
     if (!items) return 1;
@@ -1892,12 +1904,12 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
     if (again) compute_limit(compute, &resume, &skipped, &old);
     if (old.end && !compute_revisit(items, &old, &resume, &skipped, NULL)) { free(items); return -3; }
     ordinal = resume; made = resume - skipped;
-    if (progress && !compute_cursor_save(progress, identity, resume, total, skipped, old)) { free(items); return -3; }
+    if (progress && !compute_cursor_save(progress, identity, resume, total, skipped, old)) { free(items); return vka_cache_result(-3); }
     if (again) mesh_lanes_old(progress, 1);   // (after the record: a pass that ends in between begins the forms again)
     vka_pso_logged_open();
     VLOGQ(pso, "import GPU preparation: starting at %u/%u verified compute pipelines", resume, total);
     int last = 0;
-    while (made + failed + skipped < total) {
+    while (!vka_cache_full && made + failed + skipped < total) {
         int slots = vka_pso_prep_slots(limit(arg));
         if (!slots) { partial = 1; break; }
         if (slots != last) {
@@ -1905,8 +1917,12 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
             last = slots;
         }
         import_job jobs[IMPORT_JOBS];
-        int two = 0, count = 0, most = slots > 1 ? slots * IMPORT_PER_WORKER : 1;   // several a worker: one long compile no longer keeps the others waiting
-        while (count < most && ordinal < total) {
+        // If two groups can cover the checkpoint, keep feeding idle workers while the
+        // slow ones finish. Keep smaller groups under pressure and for known slow jobs.
+        // The large shaders all share one worker's budget, even in a wide group.
+        int two = 0, big = 0, count = 0, normal = slots > 1 ? slots * IMPORT_PER_WORKER : 1;
+        int most = normal * 2 >= IMPORT_JOBS ? IMPORT_JOBS : normal;
+        while (count < most && big < IMPORT_PER_WORKER && ordinal < total) {
             const pass_item *it = &items[ordinal];
             const dmsh_vk_entry *e = &g_lib.ent[it->entry];
             uint64_t key = it->form == FORM_CS ? e->key : e->key ^ (it->form == FORM_INT ? INT_KEY_XOR : vka_memu_tag(it->form));
@@ -1914,6 +1930,10 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
             // later run the driver also knows which other compiles took seconds.
             int heavy = vka_pso_prep_heavy(it->form == FORM_INT && !vka_pso_prep_heavy(key) ? e->key : key), alone = heavy > 1 || (e->flags & DMSH_VK_F_HMMA);
             if (alone && count) break;
+            if (heavy) {
+                if (count >= normal) break;
+                most = normal;
+            }
             two |= heavy;
             ordinal++;
             import_job *job = &jobs[count++];
@@ -1927,8 +1947,9 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
                 uint64_t buf; if (job->cs && it->form == FORM_INT && !vka_shader_int_uses(job->cs, &job->umask, &buf)) job->cs = NULL;
                 if (it->form == FORM_INT && !job->cs) job->result = 0;   // (a shader that cannot be made failed as itself)
                 job->big = job->cs && cs_bytes(job->cs) >= IMPORT_BIG_BYTES;
+                big += job->big;
             } else if (!vka_pso_prep_skip(key)) { job->mesh = e->key; job->form = it->form; }
-            if (alone || ordinal % 100 == 0) break;
+            if (alone || ordinal % IMPORT_JOBS == 0) break;
         }
         import_run(jobs, count, two && slots > 1 ? slots / 2 : slots);   // (a long one among them: two slots each)
         for (int j = 0; j < count; j++) {
@@ -1939,17 +1960,18 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_compute(int (*limit
         }
         if (ordinal / 25 != (ordinal - count) / 25)
             VLOGQ(pso, "import GPU preparation: %u/%u compute pipelines, %u failed", ordinal, total, failed);
-        if (progress && !failed && ordinal % 100 == 0 &&
-                (!vka_pso_checkpoint() || !compute_cursor_save(progress, identity, ordinal, total, skipped, old))) { free(items); return -3; }
+        if (progress && !failed && ordinal % IMPORT_JOBS == 0 &&
+                (!vka_pso_checkpoint() || vka_cache_full || !compute_cursor_save(progress, identity, ordinal, total, skipped, old))) { free(items); return vka_cache_result(-3); }
     }
     free(items);
+    if (vka_cache_full) return -ENOSPC;
     int saved = !made || vka_pso_checkpoint();
-    if (progress && saved && !failed)
+    if (progress && saved && !vka_cache_full && !failed)
         saved = compute_cursor_save(progress, identity, made + skipped, total, skipped, old);
     VLOG("import GPU preparation: %u/%u compute pipelines made (%u of them for mesh and task shaders or tried again for whole-number textures), %u failed, %u unused by this renderer, resource limit %d, cache saved %d; graphics pipelines need recorded draw state",
          made, total, total - compute, failed, skipped, partial, saved);
     vka_compute_report_log();
-    return failed ? -2 : !saved ? -3 : partial ? 1 : 0;
+    return vka_cache_result(failed ? -2 : !saved ? -3 : partial ? 1 : 0);
 }
 // For the boot hold's compute pass: return only the suffix the accepted cache has yet to cover, of the compute shaders alone (the mesh shaders' forms stay with the import).
 unsigned vka_compute_pass_list(uint64_t **keys, unsigned *resume, unsigned *skipped, vka_compute_update *old) {

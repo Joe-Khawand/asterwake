@@ -49,7 +49,7 @@ def assemble(text):
     with tempfile.TemporaryDirectory() as d:
         src, out = os.path.join(d, 'a.spvasm'), os.path.join(d, 'a.spv')
         with open(src, 'w') as f: f.write(text)
-        subprocess.run(['spirv-as', '--target-env', 'vulkan1.3', '-o', out, src], check=True)
+        subprocess.run(['spirv-as', '--target-env', 'vulkan1.3', '--preserve-numeric-ids', '-o', out, src], check=True)
         with open(out, 'rb') as f: return f.read()
 
 
@@ -76,18 +76,49 @@ class ModuleLookups(unittest.TestCase):
         spv.promote_locals(self.m)
         self.assertEqual(self.m.vars, {}); self.assertNotIn(spv.OP_LOAD, [x[0] & 0xffff for x in self.m.ins])
 
-    def test_checker_names_the_ids_of_an_error(self):
+    def checker(self):
         lib = os.environ.get('SPIRV_VAL', '/opt/homebrew/lib/libSPIRV-Tools-shared.dylib')
         if not os.path.exists(lib): self.skipTest('needs the SPIRV-Tools library')
         import ctypes, threading
         with open(os.path.join(HERE, '..', 'tools', 'vk_android_build.py')) as f: s = f.read()
         ns = {'ctypes': ctypes, 'threading': threading}
         exec(s[s.index('class SpirvValLib'):s.index('def spirv_validator')], ns)
-        check = ns['SpirvValLib'](lib)
+        return ns['SpirvValLib'](lib)
+
+    def test_checker_names_the_ids_of_an_error(self):
+        check = self.checker()
         self.assertIsNone(check(self.m.data()))
         store = next(x for x in self.m.ins if x[0] & 0xffff == spv.OP_STORE and self.m.names.get(x[1]) == 'value')
         store[2] = next(x[2] for x in self.m.ins if x[0] & 0xffff == spv.OP_FUNCTION)   # a function is no value
         self.assertIn('%helper', check(self.m.data()))
+
+    def test_block_order_ignores_source_line_numbers(self):
+        check = self.checker()
+        start = TEXT.split('%r = OpFunctionCall')[0] + 'OpBranch %first\n'
+        first = 'OpLine %file 81 1\n%first = OpLabel\nOpBranch %second\n'
+        second = 'OpLine %file 2 1\n%second = OpLabel\nOpReturn\n'
+        self.assertIsNone(check(assemble(start + first + second + 'OpFunctionEnd\n')))
+        error = check(assemble(start + second + first + 'OpFunctionEnd\n'))
+        self.assertIn('dominator', error)
+
+    def test_switch_selector_can_have_a_sparse_id(self):
+        check = self.checker()
+        start = TEXT.split('%r = OpFunctionCall')[0].replace(
+            '%helper = OpFunction', '%int = OpTypeInt 32 1\n%300001 = OpConstant %int 0\n%helper = OpFunction')
+        dispatch = '''OpSelectionMerge %end None
+OpSwitch %300001 %end 0 %choice
+%choice = OpLabel
+OpBranch %end
+%end = OpLabel
+OpReturn
+OpFunctionEnd
+'''
+        module = spv.Module(assemble(start + dispatch))
+        switch = next(x for x in module.ins if x[0] & 0xffff == spv.OP_SWITCH)
+        self.assertEqual(switch[1], 300001)
+        self.assertIsNone(check(module.data()))
+        switch[1] = 299999  # undefined, but below the bound
+        self.assertIn('selector', check(module.data()).lower())
 
 
 if __name__ == '__main__': unittest.main()

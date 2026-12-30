@@ -161,6 +161,8 @@ typedef struct {
     // The driver (VkPhysicalDeviceDriverProperties.driverID: VK_DRIVER_ID_QUALCOMM_PROPRIETARY, VK_DRIVER_ID_MESA_TURNIP, ...). A per-driver default keys on this and on
     // feature queries, never on the driver's name; each such default keeps its DM_VK_* switch (android/README.md "Custom GPU drivers")
     int driver_id;
+    int raw_pages;   // Whether fragment modules in this store share pool table lookups
+    int paired_fs;   // Keep fragment libraries for vertex-only partners separate in this store
     int query_draw_count;   // Turnip query wait batching with single-draw GPU counts
     int sysmem_cache;   // Turnip compiled without binning vertex shaders, with a separate cache UUID
     int descriptor_join, ub_join, ub_shadows, replay_hot, tf_barrier, tf_indexed, tf_gs;
@@ -862,7 +864,6 @@ VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *k);   
 int vka_shader_tex_range(const vka_shader *s);   // the stage's binding range, as the library numbers them (range * DMSH_VK_STAGE_BINDINGS + n)
 uint32_t vka_shader_bind_base(const vka_shader *s);   // the first set-0 binding of that range as this run numbers them (vka_vs_base: a vertex shader's may lie behind the others)
 extern int vka_importing;   // set by the import's passes (nxhost_vk_prepare_*) before vka_init: this process prepares a game and never plays one
-int vka_parts_order(void);   // vka_parts.inc: 1 = the pixel shader's bindings come first in this driver's store of parts, or will in the one this import starts
 // DM_VK_LOAD_SINK (vka_spv_sink): made for Adreno's registers. Off on PanVK, whose compiler crashes on its result (libvulkan_panfrost.so+0x16b711c, Ocarina on a Pixel 9 Pro, 2026-12-25)
 static inline int vka_load_sink_on(void) { return VKA_ENV("DM_VK_LOAD_SINK", V.driver_id != VK_DRIVER_ID_MESA_PANVK); }
 void vka_order_init(void);   // vka_pso.c: decides vka_vs_base; once, before any shader is made

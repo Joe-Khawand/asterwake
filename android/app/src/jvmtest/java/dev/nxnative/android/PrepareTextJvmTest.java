@@ -70,6 +70,15 @@ public final class PrepareTextJvmTest {
         plain(f.text, "memory");
         check(f.fix.equals(PrepareText.FIX_RETRY) && f.text.contains("ran out of memory") && f.text.contains("Retry"), "memory: close apps, Retry: " + f.text);
 
+        check(PrepareText.storageFull("[RED] RuntimeError: shader worker, the batch from 1234: OSError: [Errno 28] full")
+                && PrepareText.storageFull("write failed: ENOSPC (No space left on device)")
+                && PrepareText.storageFull("No space left on device"), "storage stops pause the step");
+        check(!PrepareText.storageFull(null) && !PrepareText.storageFull("[RED] OSError: [Errno 5] Input/output error")
+                && !PrepareText.storageFull("[Errno 13] Permission denied: /storage/card/ENOSPC.nup")
+                && !PrepareText.storageFull("Permission denied: /storage/card/No space left on device/dump")
+                && !PrepareText.storageFull("Permission denied: '/storage/card/[Errno 28].nup'")
+                && !PrepareText.storageFull("[RED] MemoryError") && !PrepareText.storageFull(build.reason), "other failures keep their own action");
+
         f = PrepareText.toolStopped("Translating shaders", 1, "[RED] 3 of the 8157 shaders to build are not in the package /x/pkg: it is not a split", log, false);
         plain(f.text, "not in the package");
         check(f.fix.equals(PrepareText.FIX_RETRY) && f.text.equals("Graphics don’t match this version. Make a fresh copy of the game and tap Retry."), "a dump of other shaders: dump again: " + f.text);

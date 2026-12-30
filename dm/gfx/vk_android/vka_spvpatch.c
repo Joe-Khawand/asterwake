@@ -2533,6 +2533,7 @@ out:
 #include "vka_spv_early.inc"
 #include "vka_spv_vstore.inc"
 #include "vka_spv_rawgroup.inc"
+#include "vka_spv_rawpages.inc"
 #include "vka_spv_wordidx.inc"
 #include "vka_spv_widecb.inc"
 #include "vka_spv_demote.inc"

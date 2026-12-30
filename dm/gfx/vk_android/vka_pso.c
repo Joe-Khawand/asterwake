@@ -696,7 +696,7 @@ static int pre_layout_on(void) {
 // The stage whose bindings come first has the part that serves every partner; the other's descriptors move with the partner's number. The vertex shader came first until
 // PRAGMATA (2026-12-23): 18,235 pixel shaders in 28,963 parts, the 800 KB ones that compile for 20 s in three layouts each. Pixel shaders are the larger and slower ones, so in
 // a new store of parts they come first: the vertex shaders' bindings lie behind them (vka_vs_base). DM_VK_PIXEL_FIRST=0 / 1 (restart) says which; unset, a store that holds
-// parts keeps the order it was made in (vka_parts.inc vka_parts_order), so no prepared game is prepared again for this. The codes differ in descriptor numbers alone
+// parts keeps the order it was made in (vka_parts.inc vka_parts_options), so no prepared game is prepared again for this. The codes differ in descriptor numbers alone
 static vka_layout part_layout_of(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, int fs) {
     if (sh[4] && !sh[3]) return *lay;   // both libraries keep the generated control stage's 24-byte push range
     const uint32_t start = vs_units(sh);   // (0: no fixed place)
@@ -710,7 +710,9 @@ static vka_layout part_layout_of(vka_shader *const sh[VKA_NSTAGE], const vka_lay
 // The keys of the two shader parts of the pipeline this thread makes now, both made already (parts_known): pstate_fill then makes no shader module, and gpl_keys takes these. NULL: none
 static _Thread_local const void *t_known;
 // 0 = a stage's module is missing (logged by vka_shader_module). The stage modules are the caller's until its pstate_free, also after a 0
-static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k) {
+// Preparing independent GPL parts can borrow the other stage for layout. Keep the entire pair
+// for keys and interfaces, but fetch modules only for the requested parts (1 pre, 2 fragment).
+static int pstate_fill_parts(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, unsigned parts) {
     memset(P, 0, sizeof *P);
     memcpy(P->sh, sh, sizeof P->sh); P->lay_id = lay->id; P->pre_lay = part_layout_of(sh, lay, 0); P->fs_lay = part_layout_of(sh, lay, 1);
     vka_shader_pin(P->sh, VKA_NSTAGE); P->pinned = 1;
@@ -724,6 +726,7 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
     P->afunc = k->alpha_func; P->ae = (VkSpecializationMapEntry){DMSH_VK_SPEC_ALPHA_FUNC, 0, sizeof(uint32_t)};   // the alpha test's function on an F_ALPHA_TEST pixel shader
     P->aspec = (VkSpecializationInfo){1, &P->ae, sizeof P->afunc, &P->afunc};
     for (int i = 0; i < nord && !t_known; i++) {
+        if (!(parts & (order[i] == 1 ? 2u : 1u))) continue;
         vka_shader *s = sh[order[i]];
         if (order[i] == 3 && !s && sh[4]) {
             if (k->topo != VK_PRIMITIVE_TOPOLOGY_PATCH_LIST) return 0;
@@ -814,7 +817,7 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
         } else P->ts.patchControlPoints = 3;   // pre-rasterization libraries made speculatively without a draw topology
     }
     P->vp = (VkPipelineViewportStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};   // one viewport, as nvn_mtl.m draws, unless
-    { vka_shader *last = mesh ? sh[7] : sh[2] ? sh[2] : sh[4] ? sh[4] : sh[0]; if (last && vka_shader_multi_vp(last)) P->vp.viewportCount = P->vp.scissorCount = 16; }   // the last stage before the rasterizer picks one
+    if (parts & 1) { vka_shader *last = mesh ? sh[7] : sh[2] ? sh[2] : sh[4] ? sh[4] : sh[0]; if (last && vka_shader_multi_vp(last)) P->vp.viewportCount = P->vp.scissorCount = 16; }   // the last stage before the rasterizer picks one
     if (P->clip.negativeOneToOne) P->vp.pNext = &P->clip;
     P->rs = (VkPipelineRasterizationStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .depthClampEnable = k->depth_clamp && V.depth_clamp,
         .polygonMode = (VkPolygonMode)k->poly_mode, .lineWidth = 1.0f};
@@ -890,6 +893,9 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
     }
     P->set0 = lay->set0;
     return 1;
+}
+static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k) {
+    return pstate_fill_parts(P, sh, lay, k, 3);
 }
 static const char *stage_name(VkShaderStageFlagBits b) { return b == VK_SHADER_STAGE_VERTEX_BIT ? "vertex" : b == VK_SHADER_STAGE_FRAGMENT_BIT ? "fragment" : b == VK_SHADER_STAGE_GEOMETRY_BIT ? "geometry"
                                                               : b == VK_SHADER_STAGE_TASK_BIT_EXT ? "task" : b == VK_SHADER_STAGE_MESH_BIT_EXT ? "mesh" : "tessellation"; }
@@ -1017,8 +1023,11 @@ static void heavy_add(uint64_t k, int save) {
     if (k && n < NHEAVY && !heavy_has(k)) {
         g_heavy[n] = k; atomic_store(&g_heavy_n, n + 1);
         if (!g_heavy_path[0] && g_pc_path[0]) snprintf(g_heavy_path, sizeof g_heavy_path, "%s.long", g_pc_path);
-        FILE *f = save && g_heavy_path[0] ? fopen(g_heavy_path, "a") : NULL;
-        if (f) { fprintf(f, "%016llx\n", (unsigned long long)k); fclose(f); }
+        if (save && g_heavy_path[0]) {
+            FILE *f = fopen(g_heavy_path, "a");
+            if (!f) vka_cache_io(-1);
+            else { vka_cache_io(fprintf(f, "%016llx\n", (unsigned long long)k)); vka_cache_io(fclose(f)); }
+        }
     }
     pthread_mutex_unlock(&g_heavy_mu);
 }
@@ -1042,11 +1051,8 @@ static vkpb_set g_busy, g_unf; static char g_busy_path[1100], g_unf_path[1100]; 
 static _Atomic uint32_t g_pw_unf;   // prewarm keys left out for it this run
 static void unf_write(const char *path, const vkpb_set *s) {   // caller holds g_unf_mu; a temporary file renamed over it, so a crash mid-write leaves the old one
     if (!path[0]) return;
-    char b[VKPB_MAX * 17 + 1], tmp[1200]; size_t n = vkpb_format(s, b, sizeof b);
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "w"); if (!f) return;
-    if (fwrite(b, 1, n, f) != n || fflush(f) || fsync(fileno(f))) { fclose(f); unlink(tmp); return; }
-    if (fclose(f) || rename(tmp, path)) unlink(tmp);
+    char b[VKPB_MAX * 17 + 1]; size_t n = vkpb_format(s, b, sizeof b);
+    vka_cache_replace(path, b, n);
 }
 static int unf_read(const char *path, vkpb_set *s) {
     FILE *f = fopen(path, "r"); if (!f) return 0;
@@ -1336,7 +1342,7 @@ typedef struct { uint8_t topo; uint32_t vin_static; uint8_t va[sizeof(((vka_gkey
 // rp: with classic render passes (DM_VK_CLASSIC_RP) the shader parts are made against the pipeline's render pass (vka_rp_compat), which must be the same for every part
 // of one link; the fragment output's key holds the formats and samples that pick it
 typedef struct { uint64_t mod_id[4]; VkShaderStageFlagBits stage[4]; uint32_t pin[4]; uint8_t gl[4]; VkPipelineLayout layout; VkRenderPass rp; uint8_t depth_clamp, poly_mode, tess, vin_static, patch_cp, provoking_last, clip; } prekey;
-typedef struct { uint64_t mod_id; uint32_t pin, afunc; VkPipelineLayout layout; VkRenderPass rp; uint8_t samples, a2c, vin_static; uint16_t disabled_samples; } fskey;
+typedef struct { uint64_t mod_id; uint32_t pin, afunc; VkPipelineLayout layout; VkRenderPass rp; uint8_t samples, a2c, vin_static, paired; uint16_t disabled_samples; } fskey;
 typedef struct { uint32_t cfmt[8], dfmt, sfmt; uint8_t ncolor, samples, a2c, logic_en, logic_op, vin_static, att[8][8]; uint16_t disabled_samples; } fokey;
 typedef struct { prekey pre; fskey fs; } prefskey;
 static kmap g_lib[NLIB] = {{.klen = sizeof(vikey)}, {.klen = sizeof(prekey)}, {.klen = sizeof(fskey)}, {.klen = sizeof(fokey)}, {.klen = sizeof(prefskey)}};
@@ -1433,6 +1439,10 @@ static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPip
     VkGraphicsPipelineLibraryCreateInfoEXT li = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT, .pNext = shp && (g_pre_adapt & A_NORI) ? NULL : ci->pNext, .flags = part};
     ci->pNext = &li; ci->flags |= VK_PIPELINE_CREATE_LIBRARY_BIT_KHR | (g_pre_adapt & A_RETAIN ? VK_PIPELINE_CREATE_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT : 0)
                                 | (cached == PART_CACHED || t_part_try ? VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT : 0);
+    // Private [tu-pair-v1] contract. The driver may omit only an alternate program
+    // that cannot be selected when the sole other stage is a vertex shader.
+    VkBaseInStructure pair = {(VkStructureType)0x41574331, (const VkBaseInStructure *)&li};
+    if (kind == L_FS && ((const fskey *)key)->paired) ci->pNext = &pair;
     uint64_t t0 = now_ns();
     if (cached == PART_STORE && t_part_alone) spec_begin(vs ? vs : fs);
     int bs = build_begin(g_lib_name[kind], vs, fs, id);
@@ -1563,6 +1573,7 @@ typedef struct {
     VkDynamicState dl[NLIB][28]; VkPipelineDynamicStateCreateInfo dy[NLIB];
     VkPipelineShaderStageCreateInfo pre[4], *fs; uint32_t npre; VkPipelineRenderingCreateInfo ri0; prefskey key; VkRenderPass rp; uint64_t vs_key, fs_key, id[2];   // id: crash_ids
 } gpl_parts;
+static int pt_paired(vka_shader *const sh[VKA_NSTAGE]);
 static void gpl_keys(pstate *P, const vka_gkey *k, gpl_parts *G) {
     const vka_shader *pre0 = P->mesh ? P->sh[7] : P->sh[0];
     G->vs_key = pre0 ? pre0->key : 0;
@@ -1583,6 +1594,7 @@ static void gpl_keys(pstate *P, const vka_gkey *k, gpl_parts *G) {
     if (fs) { fk->mod_id = vka_shader_module_id(fs->module); fk->afunc = fs->pSpecializationInfo ? P->afunc : 0; fk->pin = fs->pNext ? ((const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *)fs->pNext)->requiredSubgroupSize : 0; }
     fk->layout = g_pre_adapt & A_COMBINED ? P->ci.layout : P->fs_lay.layout; fk->rp = rp; fk->samples = (uint8_t)P->ms.rasterizationSamples; fk->a2c = k->a2c; fk->vin_static = (uint8_t)k->vin_static;
     fk->disabled_samples = k->disabled_samples;
+    fk->paired = pt_paired(P->sh);
 }
 // Why a draw's shader parts were not there and the background thread got its pipeline: the frame's loading time was used up, no part of this state is stored, it is damaged, of another
 // state or just being made, or the driver's cache-only try was slow (DRV_PROBE_NS), so the store was not asked. Only the second is a hole in the preparation
@@ -3510,7 +3522,7 @@ void vka_pso_logged_open(void) {
 
 // The import process, after the compute pass and the shader parts: the pipelines earlier runs recorded, into the driver's cache, so the first start after an app update that changed
 // their shaders finds them there instead of making them in its hold. limit(arg) (only on this thread): the workers the phone allows now, 0 for no memory, negative to pause for heat.
-// Returns 0 when done or left to the game's start, 1 to go on from the saved cache, -1 for no renderer, -3 for a failed checkpoint.
+// Returns 0 when done or left to the game's start, 1 to go on from the saved cache, -1 for no renderer, -3 for a failed checkpoint, -ENOSPC to wait for space.
 __attribute__((visibility("default"))) int nxhost_vk_prepare_logged(int (*limit)(void *), void *arg) {
     vka_fp_host("vk-import");
     vka_importing = 1;
@@ -3519,7 +3531,7 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_logged(int (*limit)
     size_t before = g_pc_size;
     int workers = !g_pw_load_n || V.qcom_old || g_pw_threads ? 0 : limit(arg);
     if (workers < 0) return 1;   // keep the record open even before the first compile
-    if (!workers) { pass_progress("logged", 0, 0, 0); vka_pck_drop_other(g_pc_path); return 0; }   // (closed: left open, the pass would run again at every look)
+    if (!workers) { pass_progress("logged", 0, 0, 0); if (!vka_cache_full) vka_pck_drop_other(g_pc_path); return vka_cache_result(0); }   // (closed: left open, the pass would run again at every look)
     pthread_mutex_lock(&g_prep_mu); g_prep_decided = 1; pthread_mutex_unlock(&g_prep_mu);   // (no submission decides here: there is no hold, and no work of one)
     pw_start(workers, 0);   // at most four, subject to the usual gate
     uint64_t noted = 0;
@@ -3528,10 +3540,12 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_logged(int (*limit)
             noted = now_ns(); uint32_t at = atomic_load(&g_pw_checked);
             if (at < g_pw_target) pass_progress("logged", at, g_pw_target, 0);   // close the record only after the checkpoint
         }
-        if (workers > 0 && (workers = limit(arg)) <= 0) atomic_store(&g_prep_low, 1);
+        if (vka_cache_full || (workers > 0 && (workers = limit(arg)) <= 0)) atomic_store(&g_prep_low, 1);
         if (now_ns() - saved > 30000000000ull) { saved = now_ns(); vka_pso_checkpoint(); }   // (Play ends this process: what it made stays)
     }
+    if (vka_cache_full) return -ENOSPC;
     int saved = vka_pso_checkpoint();   // (the last worker counts itself done before its own save, and the caller ends the process)
+    if (vka_cache_full) return -ENOSPC;
     uint32_t checked = atomic_load(&g_pw_checked), made = atomic_load(&g_pw_compiled);
     if (made && !saved) return -3;
     // A normal pipeline creation can also hit the driver's cache. Use the same
@@ -3544,8 +3558,8 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_logged(int (*limit)
         uint32_t ready = made ? made + atomic_load(&g_pw_restored) : 0;
         pass_progress("logged", checked, g_pw_target, checked > ready ? checked - ready : 0);
     }
-    if (!again) { pass_progress("logged", g_pw_target, g_pw_target, 0); vka_pck_drop_other(g_pc_path); }   // (what failed is made at the start, as before)
-    return again;
+    if (!again) { pass_progress("logged", g_pw_target, g_pw_target, 0); if (!vka_cache_full) vka_pck_drop_other(g_pc_path); }   // (what failed is made at the start, as before)
+    return vka_cache_result(again);
 }
 
 // ---------- Graphics pipelines: the lookup ----------
@@ -4524,8 +4538,13 @@ void vka_pso_clean_exit(void) {
 #include "vka_csahead.inc"
 // The order of the bindings, before any shader is made (vka_vs_base; part_layout_of)
 int vka_importing;
+_Atomic int vka_cache_full;
 void vka_order_init(void) {
-    const int order = pre_layout_on() ? vka_parts_order() : 0;
+    const vka_part_options opt = pre_layout_on() ? vka_parts_options() : (vka_part_options){0};
+    const int order = opt.order;
+    V.paired_fs = V.paired_fs && opt.paired_fs;
+    V.raw_pages = opt.raw_pages && V.driver_id == VK_DRIVER_ID_MESA_TURNIP &&
+                  VKA_ENV("DM_VK_RAWLOAD", 1) == 1 && VKA_ENV("DM_VK_RAWGROUP", 1) == 1 && !VKA_ENV("DM_VK_RAWFLAT", 0);
     vka_free_parts = pre_layout_on() && VKA_ENV("DM_VK_FREE_PARTS", order == 2 && V.ssbo_units) != 0;
     if (!V.ssbo_units) V.ssbo_units = 1;   // (the switch alone, on a driver of other sizes: a test)
     vka_vs_base = pre_layout_on() && !vka_free_parts && VKA_ENV("DM_VK_PIXEL_FIRST", order != 0) ? VKA_VS_LAST : 0;

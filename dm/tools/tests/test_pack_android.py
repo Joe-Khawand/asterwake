@@ -351,6 +351,45 @@ class RewritePass(unittest.TestCase):
                 pack_android.upgrade_keys(srcs, root, g, require_current=True)
 
 
+class ShaderLibraryPace(unittest.TestCase):
+    def test_android_only_waits_for_fast_windows(self):
+        with mock.patch.object(pack_android, 'sys', platform='android'), mock.patch.object(pack_android, 'time') as clock:
+            # Three 64 MiB transfers taking 50, 300 and 600 ms. Each window starts after any pause.
+            def advance(seconds):
+                clock.monotonic.return_value += seconds
+
+            clock.monotonic.return_value = 0
+            clock.sleep.side_effect = advance
+            pace = pack_android._CopyPace()
+            pace.did((64 << 20) - 1)
+            clock.sleep.assert_not_called()
+            advance(.05)
+            pace.did(1)
+            advance(.3)
+            pace.did(64 << 20)
+            advance(.6)
+            pace.did(64 << 20)
+            self.assertEqual(clock.sleep.call_count, 2)
+            self.assertAlmostEqual(clock.sleep.call_args_list[0].args[0], .2)
+            self.assertAlmostEqual(clock.sleep.call_args_list[1].args[0], .1)
+
+    def test_copy_and_full_comparison_use_the_same_bound(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, dst = Path(d) / 'source', Path(d) / 'dest'
+            src.write_bytes(b'x' * (256 << 10) + b'y')
+            with mock.patch.object(pack_android._CopyPace, 'WINDOW', 256 << 10), mock.patch.object(pack_android, 'time') as clock:
+                clock.monotonic.return_value = 0
+                for platform, pauses in [('android', 1), ('linux', 0)]:
+                    with self.subTest(platform=platform), mock.patch.object(pack_android, 'sys', platform=platform):
+                        clock.sleep.reset_mock()
+                        pack_android.copy_counted(src, dst, 'test')
+                        self.assertEqual(clock.sleep.call_args_list, [mock.call(.2)] * pauses)
+                        self.assertEqual(dst.read_bytes(), src.read_bytes())
+                        clock.sleep.reset_mock()
+                        self.assertTrue(pack_android.same_copy(src, dst))
+                        self.assertEqual(clock.sleep.call_args_list, [mock.call(.2)] * pauses)
+
+
 class CopyOnExfat(unittest.TestCase):
     """Issue #360: exFAT storage under Android's FUSE (/mnt/media_rw) refuses chmod and utime, so shutil.copystat raised PermissionError at the end of Prepare"""
 

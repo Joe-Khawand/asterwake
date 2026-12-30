@@ -678,6 +678,8 @@ static int alias_tail_ok(const vka_fd_memory *ex, uint32_t head, size_t n) {
 // pages behind a virtual pool's buffers (stitched) take it, or no view of a range over several pieces could be made (vka_geometry_view)
 static int place_exported(int stitched) { return V.fd_alias && !(stitched && V.placed); }
 static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow, uint32_t head, int stitched) {
+    // A 4 KiB physical span can cross at most one segment start (vka_spv_rawpages.inc).
+    if (hi <= lo || hi - lo < 4096) return 0;
     VkDeviceSize n = hi - lo; seg_t s = {lo, hi, .refs = 1}; VkResult r; uint64_t p0 = mono_ns(), p1, p2, p3, p4, p5;
     vka_fd_memory exported = {.fd = -1};
     if (place_exported(stitched)) {
@@ -1287,7 +1289,8 @@ static void uncover(seglist *l, segvec *v) {
 // Without placed maps (an emulator's driver), host memory the GPU sees: one allocation of the guest type mapped wherever the driver maps it, entered as a segment at that address.
 // For the selftest and vka_later.inc (a game's pools must sit at their own addresses); it stays for the process's life
 void *vka_mem_mapped(size_t n) {
-    if (!vka_init()) return NULL;
+    if (!n || !vka_init()) return NULL;
+    if (n < 4096) n = 4096;   // keep the minimum segment length even on an unaligned map
     seg_t s = {.refs = 1 << 30}; void *p = NULL; VkMemoryRequirements mr;
     if (!(s.buf = seg_buffer(n))) return NULL;
     vk.vkGetBufferMemoryRequirements(V.dev, s.buf, &mr);

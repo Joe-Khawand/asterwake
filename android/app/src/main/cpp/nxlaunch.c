@@ -126,7 +126,11 @@ static int log_open(const char *path) {
     if (g_log_fd >= 0) return 0;   // one log per process
     snprintf(g_log_path, sizeof g_log_path, "%s", path);
     g_log_fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0644);
-    if (g_log_fd < 0) { __android_log_print(ANDROID_LOG_ERROR, TAG, "cannot open the log %s: %s", path, strerror(errno)); return -1; }
+    if (g_log_fd < 0) {
+        int err = errno;
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "cannot open the log %s: %s", path, strerror(err));
+        return err == ENOSPC ? -ENOSPC : -1;
+    }
     fflush(stdout); fflush(stderr);
     dup2(g_log_fd, 1); dup2(g_log_fd, 2);
     setvbuf(stdout, NULL, _IOLBF, 0); setvbuf(stderr, NULL, _IONBF, 0);

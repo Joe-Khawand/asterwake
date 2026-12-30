@@ -76,13 +76,21 @@ final class GpuDriver {
         return Prefs.of(c).getString("gpu_driver", ThorProfile.mainDefault());   // "" once the player picks the system's
     }
 
-    /** The picked driver, null = the system's (also when the picked one was removed) */
-    static Info selected(Context c) {
-        String s = selectedName(c);
-        if (s.isEmpty()) return null;
+    /** Resolve the folder before looking it up. A GPU import may first need to install that bundled build. */
+    static String selectedName(Context c, String titleId) {
+        String s = choice(c, titleId);
+        if (s == null) s = Prefs.recommendedDriver(c, titleId);
+        return s == null ? selectedName(c) : s;
+    }
+
+    private static Info find(Context c, String s) {
+        if (s.isEmpty() || s.equals(SYSTEM)) return null;
         for (Info i : installed(c)) if (i.dir.getName().equals(s)) return i;
         return null;
     }
+
+    /** The picked driver, null = the system's (also when the picked one was removed) */
+    static Info selected(Context c) { return find(c, selectedName(c)); }
 
     static void select(Context c, Info i) { Prefs.of(c).edit().putString("gpu_driver", i == null ? "" : i.dir.getName()).commit(); }   // commit: the game runs in its own process (:game), which reads the file at start
 
@@ -99,14 +107,7 @@ final class GpuDriver {
 
     /** The driver a game starts with: its own pick, else the recommended one for this phone (Prefs.recommendedDriver: only one installed here), else the default; null = the
      *  system's (also when the picked one was removed) */
-    static Info selected(Context c, String titleId) {
-        String s = choice(c, titleId);
-        if (s == null) s = Prefs.recommendedDriver(c, titleId);
-        if (s == null) return selected(c);
-        if (s.equals(SYSTEM)) return null;
-        for (Info i : installed(c)) if (i.dir.getName().equals(s)) return i;
-        return null;
-    }
+    static Info selected(Context c, String titleId) { return find(c, selectedName(c, titleId)); }
 
     static boolean turnip8xx(Context c, Info driver) {
         String folder = driver == null ? SYSTEM : driver.dir.getName();

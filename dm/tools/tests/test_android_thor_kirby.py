@@ -13,6 +13,8 @@ JAVA = ROOT / 'android/app/src/main/java/dev/nxnative/android'
 class KirbyDefaults(unittest.TestCase):
     def test_driver_scope_and_user_choices(self):
         thor = (JAVA / 'ThorProfile.java').read_text()
+        driver = (JAVA / 'GpuDriver.java').read_text()
+        selection = driver[driver.index('    private static String selectedName('):driver.index('    private static Info find(')]
         up = (JAVA / 'GameUpscaler.java').read_text()
         mode = up[up.index('    static int mode(Context c, String titleId)'):up.index('    static void mode(Context c, String titleId')]
         src = thor[thor.index('import java.io.File;'):] + '''
@@ -36,6 +38,9 @@ class Prefs extends java.util.HashMap<String,Object> {
     java.util.Map<String,?> getAll() { return this; }
     static String gameKey(String k,String title) { return k+title; }
     static String driverChoice(Context c, String id) { return GpuDriver.driver; }
+    static String recommendedDriver(Context c, String id) {
+        return ThorProfile.bundledSelected(c, id) ? ThorProfile.DRIVER : ThorProfile.defaultRecommendation(c);
+    }
     static String rec(Context c,String id,String k) { return "040077201BE50000".equals(id) ? "bilinear" : null; }   // game.tsv recommend row on the Adreno 740
     static boolean dlssGame(String id) { return false; }
 }
@@ -44,8 +49,9 @@ class GpuDriver {
     static int installs; static boolean full, noStamp;
     static File root(Context c) { return c.dir; }
     static String choice(Context c,String id) { return selected; }
+''' + selection + '''
     static void install(Context c, InputStream in, String name) throws IOException {
-        if (full) throw new IOException("no space left");
+        if (full) throw new IOException("write failed: ENOSPC (No space left on device)");
         installs++;
         File d = new File(root(c),name); d.mkdir();
         new File(d, "meta.json").createNewFile();
@@ -65,14 +71,47 @@ class Fixture {
     static int mode(Context c) { return Prefs.of(c).getInt("ndsr_choice2",4); }
 ''' + mode + '''
     static void check(boolean b) { if (!b) throw new AssertionError(); }
+    // A resumed import in its own process can reach the GPU before the launcher refreshes the bundled drivers.
+    static void resumeBeforeLauncher(Context c) throws IOException {
+        String title = "generic";
+        int old = GpuDriver.installs;
+        BuildConfig.VERSION_CODE++;
+        for (String pick : new String[] {":system", "by_hand"}) {
+            GpuDriver.selected = pick;
+            ThorProfile.ensureForPrepare(c, title);
+            check(GpuDriver.installs == old);
+        }
+        GpuDriver.selected = null;
+        for (String fallback : new String[] {"", "by_hand"}) {
+            Prefs.in.put("gpu_driver", fallback);
+            ThorProfile.ensureForPrepare(c, title);
+            check(GpuDriver.installs == old);
+        }
+        Prefs.in.remove("gpu_driver");
+        ThorProfile.ensureForPrepare(c, title);
+        if (!ThorProfile.bundledV3(c, ThorProfile.DRIVER, "3"))
+            throw new AssertionError("GPU import still uses the previous APK's driver");
+        ThorProfile.ensureForPrepare(c, title);
+        check(GpuDriver.installs == old + 1);
+        GpuDriver.selected = ThorProfile.OQ;
+        GpuDriver.full = true;
+        try { ThorProfile.ensureForPrepare(c, title); throw new AssertionError("storage failure lost"); }
+        catch (IOException expected) { check(expected.getMessage().contains("ENOSPC")); }
+        GpuDriver.full = false;
+        ThorProfile.ensureForPrepare(c, title);
+        check(GpuDriver.installs == old + 2);
+        File stamp = new File(new File(c.dir, ThorProfile.OQ), ".bundled");
+        check(java.nio.file.Files.readString(stamp.toPath()).equals(String.valueOf(BuildConfig.VERSION_CODE)));
+        GpuDriver.selected = null;
+    }
     public static void main(String[] args) throws Exception {
         Context c = new Context();
         String k = "040077201BE50000", o = "0400486024DEC000";
         File kgsl = new File(c.dir, "kgsl-3d0"); kgsl.createNewFile(); ThorProfile.kgsl = kgsl.getPath();   // an Adreno phone
-        GpuDriver.selected = "system"; ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==0);
-        GpuDriver.selected = null; Prefs.in.put("gpu_driver",0); ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==1);   // a main-screen pick (a driver install sets one) keeps the game's default
+        GpuDriver.selected = "system"; ThorProfile.ensureForPrepare(c,k); check(GpuDriver.installs==0);
+        GpuDriver.selected = null; Prefs.in.put("gpu_driver",0); ThorProfile.ensureForPrepare(c,k); check(GpuDriver.installs==1);   // a main-screen pick (a driver install sets one) keeps the game's default
         Prefs.in.clear();
-        ThorProfile.ensureDriver(c,k); check(GpuDriver.installs==1);
+        ThorProfile.ensureForPrepare(c,k); check(GpuDriver.installs==1);
         check(new File(c.dir, ThorProfile.DRIVER).isDirectory() && !new File(c.dir, ThorProfile.R3).exists());   // Kirby starts on the same driver as every game
         for (String old : new String[] {"old_bundled", "old_picked", "by_hand"}) {   // builds of an older APK (our stamp), one of them picked, and one the player installed
             new File(c.dir, old).mkdir(); if (!old.equals("by_hand")) new File(new File(c.dir, old), ".bundled").createNewFile();
@@ -122,9 +161,12 @@ class Fixture {
         check(backup.mkdir() && new File(backup, ".bundled").createNewFile());
         meta.delete(); ThorProfile.ensureBundled(c); check(GpuDriver.installs==7);   // but the picker's builds, a removed one back
         check(backup.isDirectory());   // a stamped backup is still recoverable
+        resumeBeforeLauncher(c);
         new File(new File(c.dir, ThorProfile.DRIVER), "meta.json").delete();
         check(ThorProfile.defaultRecommendation(c)==null);
-        kgsl.delete(); meta.delete(); ThorProfile.ensureBundled(c); check(GpuDriver.installs==7 && !ThorProfile.staleBundled(c));   // phones without an Adreno get none
+        int before = GpuDriver.installs;
+        kgsl.delete(); meta.delete(); ThorProfile.ensureForPrepare(c, k); ThorProfile.ensureBundled(c);
+        check(GpuDriver.installs==before && !ThorProfile.staleBundled(c));   // phones without an Adreno get none
     }
 }'''
         with tempfile.TemporaryDirectory() as tmp:

@@ -567,7 +567,7 @@ CAP_FLAGS = {'Float64': None, 'GeometryShaderPassthroughNV': 'F_NV_PASSTHROUGH',
              'FragmentShaderSampleInterlockEXT': 'F_INTERLOCK', 'FragmentShaderShadingRateInterlockEXT': 'F_INTERLOCK'}
 
 
-def facts_of(key, stage, m, job, res):
+def facts_of(key, stage, m, job, res, iout):
     caps = sorted(spv.CAPS.get(c, str(c)) for c in set(m.caps))
     f = 0
     if job.get('early_fragment_tests'): f |= VK['F_EARLY_Z']
@@ -590,7 +590,6 @@ def facts_of(key, stage, m, job, res):
     def ty(t):
         it = m.int_type(m.scalar_of(t))
         return VK['TYPE_FLOAT'] if not it else VK['TYPE_SINT'] if it[1] else VK['TYPE_UINT']
-    iout = spv.int_outputs(m) if stage == 'ps' else set()
     if iout - {l for l, t in fout.items() if ty(t) != VK['TYPE_FLOAT']}: f |= VK['F_INT_OUT']
     return {'flags': f, 'caps': caps, 'exts': sorted(set(m.exts)), 'vin': {l: ty(t) for l, t in vin.items()}, 'fout': {l: ty(t) for l, t in fout.items()},
             'hmma_fns': sorted(n for n in fn if 'mma' in n.lower())}
@@ -744,9 +743,10 @@ def finish(key, w, job, c1):
     alpha = stage == 'ps' and spv.alpha_test(m, VK['SPEC_ALPHA_FUNC'])
     spv.nonuniform_arrays(m, readonly_storage(binds, res))
     mods = [(VK['MOD_BASE'], m.data())]
+    iout = spv.int_outputs(m) if stage == 'ps' else set()   # the same base module supplies both its variants and its flags
     uint_mask = 0; mesh_prim = []
     if stage == 'ps':   # the variants of the same module (dmsh_abi_vk.h DMSH_VK_MOD_*)
-        mods_, uint_mask = ps_variants(key, m)
+        mods_, uint_mask = ps_variants(key, m, iout)
         mods += mods_
         if key in MESH_SHARED:
             mesh_prim = shared_mesh_inputs(key, m)
@@ -756,14 +756,14 @@ def finish(key, w, job, c1):
                     if spv.per_primitive_inputs(copy, mesh_prim) != mesh_prim:
                         return 'reflection failed', f'mesh inputs differ in variant {variant}', None
                     mods.append((variant | VK['MOD_MESH'], copy.data()))
-    if stage == 'cs':   # its subgroup shuffles through workgroup memory, for drivers without an arbitrary-index shuffle instruction (vk_android_spv.py shuffle_lds)
+    if stage == 'cs' and m.had(spv.OP_GROUP_NON_UNIFORM_SHUFFLE):   # no earlier pass adds shuffles: only copy a candidate for shuffle_lds
         for variant, keep in ((VK['MOD_SHUFFLE_LDS'], False), (VK['MOD_SHUFFLE_ROWS'], True))[:1 + (os.environ.get('DMSH_VK_ROWS') != '0')]:   # (0, the phone: not the modules only DM_VK_SHUFFLE_LDS=2 takes)
             x = m.copy()
             if spv.shuffle_lds(x, VK['SHARED_MAX'], keep): mods.append((variant, x.data()))
     for variant, data in mods:
         err = validate(data, w, f'{key}_{variant}')
         if err: return validation_failure(err, variant, sp)
-    fa = facts_of(key, stage, m, job, res)
+    fa = facts_of(key, stage, m, job, res, iout)
     if hmma: fa['flags'] |= VK['F_HMMA']; fa['hmma_fns'] = [spv.HMMA_NAME]   # (lowered: the helper function is gone)
     if gl: fa['flags'] |= VK['F_GL_DEPTH']
     if alpha: fa['flags'] |= VK['F_ALPHA_TEST']
@@ -787,13 +787,13 @@ def finish(key, w, job, c1):
     return 'ok', '', (refl, [(variant, len(data), *pack_module(data), data if loose else None) for variant, data in mods])   # compressed here, in parallel
 
 
-def ps_variants(key, m):
+def ps_variants(key, m, iout):
     """A pixel shader's extra modules (dmsh_build.py fs_uint / fs_dual on SPIR-V): MOD_UINT when it writes an output from integer bits or only constants (a clear into an
     integer target), MOD_UINT_MIXED when it also writes float outputs (uint_mask: the integer ones), MOD_DUAL for the profile's dual_want.tsv shaders writing exactly
     colours 0 and 1. → ([(variant, SPIR-V)], uint_mask)"""
     out, mask = [], 0
     fl = {l for l, (_, t) in m.io(spv.SC_OUTPUT).items() if not m.int_type(m.scalar_of(t))}
-    from_int = spv.int_outputs(m) & fl
+    from_int = iout & fl
     if from_int or spv.const_written_outputs(m):
         u = m.copy()
         if spv.retype_outputs(u, fl): out.append((VK['MOD_UINT'], u.data()))

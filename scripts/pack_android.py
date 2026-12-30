@@ -85,13 +85,34 @@ def stage(text, every=0.0):
     print(f'stage: {text}', flush=True)
 
 
+class _CopyPace:
+    """Match the launcher's Pace.java for library copies and comparisons. A burst of file cache
+    activity can get the Android packer killed even when its own resident memory is small."""
+    WINDOW = 64 << 20
+
+    def __init__(self):
+        self.left = self.WINDOW
+        self.start = time.monotonic()
+
+    def did(self, n):
+        if sys.platform != 'android': return
+        self.left -= n
+        if self.left > 0: return
+        pause = min(.2, .4 - (time.monotonic() - self.start))
+        if pause > 0: time.sleep(pause)
+        self.left = self.WINDOW
+        self.start = time.monotonic()
+
+
 def copy_counted(src, dst, what):
     """shutil.copy2 (its metadata best effort) in 8 MiB pieces with 'stage: <what>: <n> of <m> MB' at most twice a second: the shader library (700 MB for Ocarina of Time) to shared storage"""
     total = os.path.getsize(src); done = 0
     stage(f'{what}: 0 of {total >> 20:,} MB')
     with open(src, 'rb') as i, open(dst, 'wb') as o:
+        pace = _CopyPace()
         while b := i.read(8 << 20):
             o.write(b); done += len(b)
+            pace.did(len(b))
             stage(f'{what}: {done >> 20:,} of {total >> 20:,} MB', 0.5)
     keep_times(src, dst)
 
@@ -116,10 +137,12 @@ def same_copy(src, dst):
         if os.path.getsize(dst) != n: return False
         # Rebuilding a shader can change only a few words in a large library of the same size.
         with open(src, 'rb') as a, open(dst, 'rb') as b:
+            pace = _CopyPace()
             while n:
                 chunk = a.read(min(n, 256 << 10))
                 if not chunk or chunk != b.read(len(chunk)): return False
                 n -= len(chunk)
+                pace.did(len(chunk))
             return not a.read(1) and not b.read(1)
     except OSError: return False
 

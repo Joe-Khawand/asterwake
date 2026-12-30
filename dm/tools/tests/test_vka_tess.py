@@ -35,7 +35,7 @@ uint32_t vka_vs_base; int vka_free_parts;
 #define crash_ids(sh, id) ((void)(sh), (void)(id))
 typedef struct { uint64_t key; dmsh_vk_entry *e; vka_shlib *lib; int own_mod, memu, memu_id; const dmsh_vk_bind *b; uint64_t chash; } vka_shader;
 typedef struct { VkPipelineLayout layout; VkDescriptorSetLayout set0; uint64_t id; } vka_layout;
-static struct { int shading_rate, wide_lines, tess, depth_bounds, depth_clamp, provoking_last, clip_ctl, discard_rect, sample_pos, sample_shading, sample_mask_dyn, conservative, cons_under, cons_lines, representative, patch_restart, driver_id; VkPhysicalDeviceProperties props; } V;
+static struct { int shading_rate, wide_lines, tess, depth_bounds, depth_clamp, provoking_last, clip_ctl, discard_rect, sample_pos, sample_shading, sample_mask_dyn, conservative, cons_under, cons_lines, representative, patch_restart, driver_id, raw_pages, paired_fs; VkPhysicalDeviceProperties props; } V;
 static int enabled = 1, nvn2, warnings;
 #define VKA_ENV(name, def) ((!strcmp(name, "DM_VK_PRE_LAYOUT") || !strcmp(name, "DM_VK_PSO_JOIN")) ? (def) : (assert(!strcmp(name, "DM_VK_TESS") && (def) == 1), enabled))
 enum { A_COMBINED = 8 };
@@ -105,7 +105,7 @@ static uint8_t *cmd_alloc(NVNcommandBuffer *c, size_t size) {
         source += section(pso, 'enum { L_VI,', 'static kmap g_lib[')
         source += section(pso, 'static int dyn_part(', '// One try of the probe')
         source += section(pso, 'typedef struct {\n    VkDynamicState dl[NLIB]', '// The shader parts of G made already')
-        source += section((VK / 'vka_parts.inc').read_text(), 'static uint64_t pt_id(', 'static uint32_t *pt_find(')
+        source += section((VK / 'vka_parts.inc').read_text(), 'static int pt_paired(', 'static uint32_t *pt_find(')
         source += r'''
 typedef struct { int cs; vka_shader *sh[VKA_NSTAGE]; vka_gkey k; vka_layout lay; } as_job;
 #define gpl_on() 1
@@ -295,6 +295,10 @@ int main(void) {
         names[i] = pt_name(&p, &k, &g, 0);
         assert(code && names[i] == code);
         assert(pt_name(&p, &k, &g, 1) == vkpt_id(sh[1]->key, sh[1]->chash, p.fs_lay.id, &k, 1, 0, 0, 0));
+        V.raw_pages = 1;
+        assert(pt_name(&p, &k, &g, 0) == names[i]);
+        assert(pt_name(&p, &k, &g, 1) == vkpt_id(sh[1]->key, sh[1]->chash, p.fs_lay.id, &k, 1, 0, 0, VKPT_PAGES));
+        V.raw_pages = 0;
         // Force module selection. This fixture returns the base pixel module even for a variant.
         vka_gkey variant = k; variant.fs_variant = DMSH_VK_MOD_UINT;
         assert(pt_pick(sh, &layout, &variant, 1, &picked, &code) == 1 && !picked && !code);

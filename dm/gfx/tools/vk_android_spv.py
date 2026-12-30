@@ -3,6 +3,14 @@
 viewport mask of an emulated passthrough geometry shader, and the facts the reflection reads (resources, vertex inputs, colour outputs, capabilities). The translator's modules are taken as they come; every rewrite keeps the module valid for spirv-val --target-env vulkan1.3."""
 import collections, itertools, re, struct
 
+# Keep the C source in the shader tools digest. Older stages use the Python implementation.
+_WORDS_SOURCE = '0751a2e336e06bc736e5f83be4090c06780710cfd3ceef2f6184452ba29c7a11'
+try: import _dmsh_spv as _words
+except ModuleNotFoundError as e:
+    if e.name != '_dmsh_spv': raise
+    _words = None
+if getattr(_words, 'source', None) != _WORDS_SOURCE: _words = None
+
 MAGIC = 0x07230203
 # opcodes
 OP_NAME, OP_EXTENSION, OP_EXT_INST_IMPORT, OP_EXT_INST, OP_ENTRY_POINT, OP_EXECUTION_MODE, OP_CAPABILITY = 5, 10, 11, 12, 15, 16, 17
@@ -58,6 +66,12 @@ FUNCTION_END = [1 << 16 | OP_FUNCTION_END]   # the whole instruction: list.index
 class Module:
     def __init__(self, data):
         if len(data) % 4 or len(data) < 20: raise ValueError('not a SPIR-V module (length)')
+        if _words is not None and len(data) >= 4096:
+            rows = _words.unpack(data)
+            if rows is not None:
+                self.header, self.ins, self.read_ops = rows
+                self.index()
+                return
         w = list(struct.unpack('<%dI' % (len(data) // 4), data))
         if w[0] != MAGIC: raise ValueError('not a SPIR-V module (magic)')
         self.header, i, end, ins = w[:5], 5, len(w), []
@@ -103,6 +117,9 @@ class Module:
                 elif op not in (8, 317): break   # OpLine, OpNoLine
 
     def data(self):
+        if _words is not None:
+            data = _words.pack(self.header, self.ins)
+            if data is not None: return data
         w = list(self.header)
         for x in self.ins: w += x
         return struct.pack('<%dI' % len(w), *w)
@@ -239,7 +256,9 @@ class Module:
         ins, a = self.ins, self.first_function()
         while a < len(ins):
             if ins[a][0] & 0xffff != OP_FUNCTION: a += 1; continue   # (a line's end between two)
-            e = ins.index(FUNCTION_END, a); yield a, e
+            e = _words.function_end(ins, a) if _words is not None else None
+            if e is None: e = ins.index(FUNCTION_END, a)
+            yield a, e
             a = e + 1
 
     def uses(self):
@@ -1361,25 +1380,15 @@ NO_RESULT_OPS = {OP_STORE, OP_CONTROL_BARRIER, OP_MEMORY_BARRIER, OP_RETURN, OP_
                  63, 64, OP_IMAGE_WRITE, 218, 219, 220, 221, 228, 5294, 5295}
 
 
+# [start, stop) of the operands rewritten by promotion. Stop zero means the rest of the instruction.
+_OPERANDS = {**dict.fromkeys(NO_RESULT_OPS, (1, 0)), OP_EXT_INST: (5, 0), OP_COMPOSITE_EXTRACT: (3, 4), OP_COMPOSITE_INSERT: (3, 5),
+             OP_VECTOR_SHUFFLE: (3, 5), OP_LOOP_MERGE: (1, 1), OP_SELECTION_MERGE: (1, 1), OP_SWITCH: (1, 2)}
+
+
 def _remap_operands(x, remap):
-    op = x[0] & 0xffff
-    if op == OP_EXT_INST:
-        for i in range(5, len(x)):
-            if x[i] in remap: x[i] = remap[x[i]]
-    elif op == OP_COMPOSITE_EXTRACT:
-        if x[3] in remap: x[3] = remap[x[3]]
-    elif op in (OP_COMPOSITE_INSERT, OP_VECTOR_SHUFFLE):
-        if x[3] in remap: x[3] = remap[x[3]]
-        if x[4] in remap: x[4] = remap[x[4]]
-    elif op in (OP_LOOP_MERGE, OP_SELECTION_MERGE): pass
-    elif op == OP_SWITCH:
-        if x[1] in remap: x[1] = remap[x[1]]
-    elif op in NO_RESULT_OPS:
-        for i in range(1, len(x)):
-            if x[i] in remap: x[i] = remap[x[i]]
-    else:
-        for i in range(3, len(x)):
-            if x[i] in remap: x[i] = remap[x[i]]
+    a, b = _OPERANDS.get(x[0] & 0xffff, (3, 0))
+    for i in range(a, b or len(x)):
+        if x[i] in remap: x[i] = remap[x[i]]
 
 
 OP_CONVERT_U_TO_PTR, OP_ATOMIC_OR = 120, 241
@@ -1630,6 +1639,15 @@ def _store_class(m, defs, p):   # the storage class of the variable a pointer is
     return m.vars[p][1] if p in m.vars else None
 
 
+# Keep recursive checks outside the passes that own the module. A recursive closure holds its tables until the worker collects at the end of the batch.
+def _loaded_word(v, k, defs, bits_of, load):   # word k of the vector read, through casts and a vector built of another's components
+    x = defs.get(bits_of(v))
+    if x is None or x[0] & 0xffff != OP_COMPOSITE_EXTRACT or len(x) != 5: return False
+    y = defs.get(bits_of(x[3]))
+    if y is not None and y[0] & 0xffff == OP_COMPOSITE_CONSTRUCT and len(y) == 7: return _loaded_word(y[3 + x[4]], k, defs, bits_of, load)
+    return bits_of(x[3]) == load[2] and x[4] == k
+
+
 def _raw_load_helper(m, f, tables, wide=False):
     """f's facts when it is a GlobalToStorage raw load helper of one of the pool tables (the variables in tables): two 32-bit integer parameters (the address's low
     and high words), one physical pointer read once, its value (bits unchanged) or 0 returned, nothing written but Function or Private variables, nothing called;
@@ -1676,12 +1694,7 @@ def _raw_load_helper(m, f, tables, wide=False):
     if not wide:
         if not rets or any(bits_of(v) != load[2] and not zero(v) for v in rets) or not any(bits_of(v) == load[2] for v in rets): return None
         return facts
-    def word(v, k):   # v is word k of the vector read (through casts, and through a vector built of another's components)
-        x = defs.get(bits_of(v))
-        if x is None or x[0] & 0xffff != OP_COMPOSITE_EXTRACT or len(x) != 5: return False
-        y = defs.get(bits_of(x[3]))
-        if y is not None and y[0] & 0xffff == OP_COMPOSITE_CONSTRUCT and len(y) == 7: return word(y[3 + x[4]], k)
-        return bits_of(x[3]) == load[2] and x[4] == k
+    def word(v, k): return _loaded_word(v, k, defs, bits_of, load)
     if not rets or any(not word(v, 0) and not zero(v) for v in rets) or not any(word(v, 0) for v in rets): return None
     def three_words(v):   # a Private array of three of the vector's words
         t = m.types[m.pointee(m.vars[v][0])[1]]
@@ -1780,14 +1793,17 @@ def buffer_loads(m, tables):
                     got = indexed(p, h0)
                     if got: return (*got, n)
         def bounded(v, hi):   # every use drops the word outside the handle's size: Select(offset < size, word, 0)
-            for x in uses.get(v, ()):   # noqa: B023   (called within this function scan)
-                op = x[0] & 0xffff
-                if op == OP_FUNCTION_CALL and x[2] == v: continue
-                if op in (OP_BITCAST, OP_COPY_OBJECT):
-                    if x[2] == v or bounded(x[2], hi): continue
-                    return False
-                if op != OP_SELECT or not eq(x[4], v) or m.consts.get(x[5], (0, [1]))[1] != [0]: return False
-                if not any(eq(b, hi) or any(eq(w, hi) and cval(n) == 13 for w, n in args(b, OP_SHR_LOGICAL)) for _, b in args(x[3], OP_ULESS_THAN)): return False
+            pending = [v]   # follow copies without keeping this module alive in a recursive closure
+            while pending:
+                v = pending.pop()
+                for x in uses.get(v, ()):   # noqa: B023   (called within this function scan)
+                    op = x[0] & 0xffff
+                    if op == OP_FUNCTION_CALL and x[2] == v: continue
+                    if op in (OP_BITCAST, OP_COPY_OBJECT):
+                        if x[2] != v: pending.append(x[2])
+                        continue
+                    if op != OP_SELECT or not eq(x[4], v) or m.consts.get(x[5], (0, [1]))[1] != [0]: return False
+                    if not any(eq(b, hi) or any(eq(w, hi) and cval(n) == 13 for w, n in args(b, OP_SHR_LOGICAL)) for _, b in args(x[3], OP_ULESS_THAN)): return False
             return True
         groups = {}
         for k, x in enumerate(body):
@@ -2150,6 +2166,19 @@ def _clone_remap(x, remap):   # _remap_operands, with the literals of a function
     for i, v in keep: x[i] = v
 
 
+def _output_written(v, idx, stored, parts):   # this run of main has stored the whole of what the path names: it, or each of its parts
+    n = parts(v, idx)
+    return any(s == (v, idx[:len(s[1])]) for s in stored) or n > 0 and all(_output_written(v, idx + (k,), stored, parts) for k in range(n))
+
+
+def _pointer_words(v, defs, strip, ptr_word, depth=4):   # the pointer words among the terms of a sum
+    v = strip(v)
+    if ptr_word(v): return [v]
+    x = defs.get(v)
+    if not depth or x is None or x[0] & 0xffff != OP_IADD: return []
+    return _pointer_words(x[3], defs, strip, ptr_word, depth - 1) + _pointer_words(x[4], defs, strip, ptr_word, depth - 1)
+
+
 def direct_raw_loads(m, tables, runs):
     """A vertex shader whose main has no loop and whose raw global memory loads all take their address from pointers the game keeps in a storage buffer
     (pointer + offset: a light-probe grid read per vertex, Ocarina of Time's models), rewritten so that the vertex path has no pool table lookup left:
@@ -2206,9 +2235,6 @@ def direct_raw_loads(m, tables, runs):
         for i in idx: t = m.types[t][2 + i] if m.op(t) == OP_TYPE_STRUCT else m.types[t][2]
         x = m.types[t]; o = x[0] & 0xffff
         return len(x) - 2 if o == OP_TYPE_STRUCT else x[3] if o in (OP_TYPE_VECTOR, OP_TYPE_MATRIX) else m.consts.get(x[3], (0, [0]))[1][0] if o == OP_TYPE_ARRAY else 0
-    def written(v, idx):   # this run of main has stored the whole of what the path names: it, or each of its parts
-        n = parts(v, idx)
-        return any(s == (v, idx[:len(s[1])]) for s in stored) or n > 0 and all(written(v, idx + (k,)) for k in range(n))
     # main may run twice, and every call is a raw load
     sites, stored, wide_seen, wload, passed = [], [], set(), {}, True
     for x in body:
@@ -2228,7 +2254,7 @@ def direct_raw_loads(m, tables, runs):
             v, idx = path(x[3])
             sc = m.vars.get(v, (0, None))[1]
             if sc in (SC_OUTPUT, SC_PRIVATE) and not passed: return 0
-            if sc == SC_OUTPUT and not written(v, idx): return 0   # an output read before this run of main wrote it
+            if sc == SC_OUTPUT and not _output_written(v, idx, stored, parts): return 0   # an output read before this run of main wrote it
             if sc == SC_PRIVATE:   # only a word the wide load before it left
                 k = idx[0] if len(idx) == 1 and isinstance(idx[0], int) else 3
                 if v not in wide_seen or k > 2 or x[1] != u32: return 0
@@ -2241,14 +2267,9 @@ def direct_raw_loads(m, tables, runs):
         var = path(x[3])[0]; t = m.vars.get(var)
         if t is None or var in tables: return False
         return t[1] == SC_STORAGE_BUFFER or t[1] == SC_UNIFORM and DEC_BUFFER_BLOCK in m.decos.get(m.strip_arrays(m.pointee(t[0])[1])[0], {})
-    def words_in(v, depth=4):   # the pointer words among the terms of a sum
-        v = strip(v)
-        if ptr_word(v): return [v]
-        x = defs.get(v)
-        return words_in(x[3], depth - 1) + words_in(x[4], depth - 1) if depth and x is not None and x[0] & 0xffff == OP_IADD else []
     base = {}
     for x in sites:
-        lo, hi = words_in(x[4]), words_in(x[5])
+        lo, hi = _pointer_words(x[4], defs, strip, ptr_word), _pointer_words(x[5], defs, strip, ptr_word)
         if len(lo) != 1 or len(hi) != 1: return 0
         base[x[2]] = (lo[0], hi[0])
     # Records: wide loads at pointer + (X + c) * S for one X and scale S and different constants c. Their addresses are A0 + (c - cmin) * S when X + cmax does not
@@ -2627,6 +2648,7 @@ def _dominance(blks, preds):
 
 CAP_GROUP_NON_UNIFORM_ARITHMETIC, OP_GROUP_NON_UNIFORM_BALLOT = 63, 339
 BALLOT = 5 << 16 | OP_GROUP_NON_UNIFORM_BALLOT
+_REDUCE_WORDS = set(range(1, 32)) | {0xffffffe0}   # the shift for each lane after the first, and the mask in shuffled()
 # a reduction step's (opcode, GLSL.std.450 instruction or None) → (the group operation, the value that changes nothing)
 _REDUCE_OPS = {(OP_IADD, None): (349, 0), (OP_BITWISE_AND, None): (359, 0xffffffff), (OP_BITWISE_OR, None): (360, 0), (OP_BITWISE_XOR, None): (361, 0),
                (OP_EXT_INST, 39): (353, 0x7fffffff), (OP_EXT_INST, 38): (354, 0xffffffff), (OP_EXT_INST, 42): (356, 0x80000000), (OP_EXT_INST, 41): (357, 0)}   # SMin, UMin, SMax, UMax
@@ -2638,6 +2660,9 @@ def warp_reduces(m):
     loops (the plant and prepass task and mesh shaders of Ocarina of Time). A 64-lane subgroup holds two warps, so the value goes through two whole-subgroup reductions, one
     for each half with the operation's neutral value from the other half's lanes, and a lane takes its half's. (One clustered reduction would do, but Qualcomm's driver has
     none.) The whole chain has to match, in one block, the ballot with it: the active lanes are then the same for all of it. → the reductions replaced"""
+    # No earlier pass adds a shuffle or ballot. Check the necessary constants before indexing every instruction in a shader with other subgroup operations.
+    if not m.had(OP_GROUP_NON_UNIFORM_SHUFFLE) or not m.had(OP_GROUP_NON_UNIFORM_BALLOT): return 0
+    if not _REDUCE_WORDS.issubset(w[0] for _, w in m.consts.values() if len(w) == 1): return 0
     glsl = glsl_imports(m)
     lane_var = m.builtin_var(SC_INPUT, BUILTIN_SUBGROUP_LOCAL_INVOCATION_ID)[0]
     if lane_var is None or not any(x[0] == BALLOT for x in m.ins): return 0
@@ -2721,6 +2746,11 @@ def warp_reduces(m):
 def _drop_unread(m, ops):
     """The instructions of these (without side effects) nothing reads, from a chain's end back to its start"""
     first = m.first_function()
+    if _words is not None and ops:
+        keep = _words.drop(m.ins, first, m.header[3], bytes(i in ops for i in range(max(ops)+1)))
+        if keep is not None:
+            m.ins = keep
+            return
     def ids(x):   # (what may be an id: a literal counted as one keeps an instruction at worst)
         op = x[0] & 0xffff
         return x[1:4] if op == OP_COMPOSITE_EXTRACT else x[1:4] + x[5:] if op == OP_EXT_INST else x[1:]
@@ -2794,6 +2824,26 @@ def scale_identity(m):
     return n
 
 
+_RANGES = bytes(i for op in range(max(_OPERANDS) + 1) for i in _OPERANDS.get(op, (3, 0)))
+
+
+def _crossing_loads(cfg, loads):
+    blks = [x[1] for x in cfg if x[0] & 0xffff == OP_LABEL]
+    preds = {b: set() for b in blks}
+    blk = None
+    for x in cfg:
+        op = x[0] & 0xffff
+        if op == OP_LABEL: blk = x[1]
+        elif op == OP_BRANCH: preds[x[1]].add(blk)
+        elif op == OP_BRANCH_CONDITIONAL: preds[x[2]].add(blk); preds[x[3]].add(blk)
+        elif op == OP_SWITCH:
+            preds[x[2]].add(blk)
+            for t in x[4::2]: preds[t].add(blk)
+    if not loads: return []
+    dominates = _dominance(blks, preds)
+    return [v for v, start, end in loads if not dominates(start, end)]
+
+
 PROMOTE_OPS = frozenset((OP_LABEL, OP_BRANCH, OP_BRANCH_CONDITIONAL, OP_SWITCH, OP_VARIABLE, OP_STORE, OP_LOAD))
 
 
@@ -2807,6 +2857,9 @@ def _promote_function(m, body, gone):
         elif op == OP_LABEL: inside = True
         elif inside and op not in OP_LINES: break
     if not fvars: return body
+    if _words is not None:
+        promoted = _words.promote(body, fvars, gone, m.header[3], _RANGES, _crossing_loads)
+        if promoted is not None: return promoted
     blks = [x[1] for x in body if x[0] == 2 << 16 | OP_LABEL]
     if not blks: return body
     preds = {b: set() for b in blks}
@@ -2832,7 +2885,7 @@ def _promote_function(m, body, gone):
             loads.setdefault(x[3], []).append((blk, idx, x[2]))
             continue
         bad.update(fvars.intersection(x[1:]))
-    dominates = _dominance(blks, preds)
+    dominates = None   # a store and its loads in the same block need only their instruction order
     good, remap = set(), {}
     for v in fvars - bad:
         ls = loads.get(v, [])
@@ -2840,7 +2893,13 @@ def _promote_function(m, body, gone):
             if not ls: good.add(v)
             continue
         sblk, sidx, val = stores[v]
-        if all(dominates(sblk, lblk) and (lblk != sblk or lidx > sidx) for lblk, lidx, _ in ls):
+        for lblk, lidx, _ in ls:
+            if lblk == sblk:
+                if lidx <= sidx: break
+            else:
+                if dominates is None: dominates = _dominance(blks, preds)
+                if not dominates(sblk, lblk): break
+        else:
             good.add(v)
             for _, _, lres in ls: remap[lres] = val
     if not good: return body

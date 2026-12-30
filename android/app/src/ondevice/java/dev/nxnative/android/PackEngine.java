@@ -37,6 +37,9 @@ interface PackEngine {
     /** Exit code of a tool stopped by interrupt() (128 + SIGINT, as a shell reports it) */
     int INTERRUPTED = 130;
 
+    /** dm_pack_run's -ENOSPC, available even if the log cannot be written */
+    int NO_SPACE = -28;
+
     /** The tools' environment as the service set it: the native engine passes it with each run (Python reads the process environment only once, at its start) */
     Map<String, String> ENV = new LinkedHashMap<>();
 
@@ -103,7 +106,7 @@ final class PackNative {
         } catch (IOException | RuntimeException | UnsatisfiedLinkError e) {
             Log.e(TAG, "the packer did not start", e);
             log(logPath, "[RED] the packer did not start: " + e + "\n");
-            return 1;
+            return PrepareText.storageFull(e.getMessage()) ? PackEngine.NO_SPACE : 1;
         }
         String[] env;
         synchronized (PackEngine.ENV) {

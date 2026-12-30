@@ -50,9 +50,16 @@ final class PrepareText {
 
     static String capital(String s) { return s.isEmpty() ? s : s.substring(0, 1).toUpperCase(Locale.ROOT) + s.substring(1); }
 
+    /** Worker exceptions reach the parent as text. Match the error, excluding words in a file name. */
+    private static final Pattern NO_SPACE = Pattern.compile("(?:^|: |\\()(?:\\[Errno 28\\](?: |$)|ENOSPC(?: \\(|$)|No space left(?: on device)?(?:\\)|: |$))");
+
+    static boolean storageFull(String reason) {
+        return reason != null && NO_SPACE.matcher(reason).find();
+    }
+
     /**
      * A tool step (step: Job.STEP_TEXT's words) that ended with a non-zero exit code; lastRed: its log's last [RED] line (or null), log: the step's log file. The
-     * kinds the tools report most (memory, storage, shaders that did not translate, a dump whose shaders are not the profile's) get a sentence of their own
+     * kinds the tools report most (memory, shaders that did not translate, a dump whose shaders are not the profile's) get a sentence of their own
      */
     static Failure toolStopped(String step, int code, String lastRed, String log, boolean generated) {
         String red = lastRed == null ? "" : lastRed.replaceFirst("^\\[RED\\]\\s*", "").trim();
@@ -61,8 +68,6 @@ final class PrepareText {
             return new Failure(XLATE_MISMATCH_TEXT(), detail, FIX_UPDATE);
         if (red.contains("MemoryError") || red.contains("out of memory") || code == 137)
             return new Failure(Words.s("prepare_the_phone_ran_out_of", " The phone ran out of memory. Close other apps, then tap Retry.").trim(), detail, FIX_RETRY);
-        if (red.contains("No space left") || red.contains("ENOSPC"))
-            return new Failure(Words.s("prepare_the_storage_is_full_free", " The storage is full. Free some space, then tap Retry.").trim(), detail, FIX_RETRY);
         // scripts/split_android.py's checksum check after a stop, nup.py's refused zstd extent. Try anyway splits without what does not read (DM_SPLIT_INCOMPLETE):
         // the parts of a copy with zeros in it are often ones the game reaches late or never (Pokémon Legends: Z-A's French text)
         if (red.contains("The .nup is damaged"))

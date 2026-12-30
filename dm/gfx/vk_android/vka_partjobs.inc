@@ -95,6 +95,12 @@ static int pt_queue(ptplan *a, ptpair p, vka_shader *const sh[VKA_NSTAGE], const
             if (old > a->had) old = 0;
             if (old) a->seen[old - 1] |= 2;
         }
+        // Try an existing fragment under its other lookup mode without compiling.
+        // Keep that name available to play until the new settings are committed.
+        if (i && !*s && !old && a->retry) {
+            old = *pt_find(pt_module_id(sh, layout[i], &k, i, picked, !V.raw_pages));
+            if (old > a->had) old = 0;
+        }
         if (*s) {
             a->seen[*s - 1] |= 1; a->used += g_pt[*s - 1].len;
             need = (a->retry || (a->renew && i && !picked && !(k.a2c & 2))) && !(g_pt_tried && g_pt_tried[*s - 1]);

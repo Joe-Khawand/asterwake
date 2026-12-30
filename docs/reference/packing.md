@@ -18,6 +18,14 @@ The physical `.ucas` reader and generic recovery scan require a continuous buffe
 - **Fix:** Compare distinct files in bounded chunks and replace the library before its stamp. A code-only job that adopts the same path needs no payload reads. Each module pass reads the shared rewriter inputs once and extends independent copies for the module checks. A later pass reads the inputs again.
 - **Found on:** Synthetic Android packing fixtures in `dm/tools/tests/test_pack_android.py`. This covers publication from a current cache. Selecting the right cache for changed source data is a separate check.
 
+#### Android restarts the packer during a large library copy
+
+On a fresh Kirby Air Riders prepare, Android's low-memory killer stopped the packer halfway through a 2,174 MiB shader copy. The process held about 309 MiB of resident memory. The next attempt copied the file from the start and kept the completed translation.
+
+The packer could read and write gigabytes without the launcher's pacing. Rapid file cache turnover can put pressure on Android even with small buffers. The exact trigger for this kill remains open. On Android, `copy_counted` and `same_copy` now follow `Pace.java`. After each 64 MiB they wait up to 200 ms toward a 400 ms window. Slower transfers continue immediately. A distinct file of equal size still gets a full byte comparison before reuse.
+
+`ShaderLibraryPace` in `dm/tools/tests/test_pack_android.py` checks the timing and file contents on the host. Verify the effect on memory pressure separately with device logs.
+
 ### A game whose shaders no reader finds could not be prepared
 
 - **Symptom:** Prepare stops with `no supported NVN shaders found for <title ID>`, and the log names the kinds of file it read (`no shaders: <n> .<ext> files from <magic>`).

@@ -20,8 +20,8 @@ int dm_pack_init(const char *python_home);
 // Runs the tool (a .py path) with sys.argv = [tool, argv[0..argc-1]] in a fresh __main__ namespace (runpy.run_path), the tool's folder first on sys.path,
 // as the command line does. env: NULL or a NULL-terminated list of "KEY=VALUE" set in os.environ for this run only (restored after).
 // log_path: the tool's stdout and stderr are appended there (NULL: Python's own sys.stdout / sys.stderr).
-// Returns the tool's exit code: 0, SystemExit's code (a message as sys.exit('...') gives prints it to the log and returns 1), 1 on an uncaught exception
-// (its traceback in the log), -1 when Python is not started. Modules the tool imported (outside the standard library) are dropped after the run, so the next
+// Returns the tool's exit code: 0, SystemExit's code (a message is logged and returns 1), -ENOSPC on full storage even if the log cannot be written,
+// 1 on another uncaught exception, -1 when Python is not started. Modules the tool imported (outside the standard library) are dropped after the run, so the next
 // run imports the tools afresh.
 int dm_pack_run(const char *tool, int argc, char **argv, const char *const *env, const char *log_path);
 

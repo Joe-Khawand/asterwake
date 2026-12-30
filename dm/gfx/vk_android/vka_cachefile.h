@@ -5,12 +5,22 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/file.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+// A cache write can fail on a worker, or while closing a file after a successful write.
+// Keep that error across cleanup until the import pass returns it to the service.
+extern _Atomic int vka_cache_full;
+static inline int vka_cache_io(int rc) {
+    if (rc < 0 && errno == ENOSPC) atomic_store(&vka_cache_full, 1);
+    return rc;
+}
+static inline int vka_cache_result(int rc) { return atomic_load(&vka_cache_full) ? -ENOSPC : rc; }
 
 static inline int vka_cache_header_matches(const void *data, size_t size, uint32_t version,
                                             uint32_t vendor, uint32_t device, const unsigned char uuid[16]) {
@@ -83,7 +93,7 @@ static inline void vka_cache_snapshot_close(vka_cache_snapshot *s) {
     if (s->data) munmap(s->data, s->capacity);
     if (s->fd >= 0) {
         if (s->tmp[0]) unlink(s->tmp);
-        close(s->fd);
+        vka_cache_io(close(s->fd));
     }
     s->data = NULL;
     s->fd = -1;
@@ -92,11 +102,12 @@ static inline void vka_cache_snapshot_close(vka_cache_snapshot *s) {
 static inline int vka_cache_reserve(int fd, off_t length) {
 #ifdef __APPLE__
     fstore_t space = {.fst_flags = F_ALLOCATEALL, .fst_posmode = F_PEOFPOSMODE, .fst_length = length};
-    return !fcntl(fd, F_PREALLOCATE, &space) && !ftruncate(fd, length);
+    return !vka_cache_io(fcntl(fd, F_PREALLOCATE, &space)) && !vka_cache_io(ftruncate(fd, length));
 #else
     // ftruncate alone permits holes. A later ENOSPC in the driver's mapped writes would be SIGBUS.
     int err;
     do { err = posix_fallocate(fd, 0, length); } while (err == EINTR);
+    if (err == ENOSPC) atomic_store(&vka_cache_full, 1);   // posix_fallocate returns the error directly
     return !err;
 #endif
 }
@@ -110,7 +121,7 @@ static inline int vka_cache_snapshot_alloc(vka_cache_snapshot *s, const char *pa
         if (n < 0 || (size_t)n >= sizeof s->tmp) return 0;
         // A killed saver leaves exactly one reusable staging inode. Never truncate a competing
         // writer's mapping, or a descriptor for a staging inode that already became the live cache.
-        int fd = open(s->tmp, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+        int fd = vka_cache_io(open(s->tmp, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600));
         if (fd < 0) return 0;
         struct stat st, named;
         if (flock(fd, LOCK_EX | LOCK_NB) || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_nlink != 1 ||
@@ -119,7 +130,7 @@ static inline int vka_cache_snapshot_alloc(vka_cache_snapshot *s, const char *pa
             return 0;
         }
         s->fd = fd;
-        if (ftruncate(fd, 0) || !vka_cache_reserve(fd, (off_t)size)) return 0;
+        if (vka_cache_io(ftruncate(fd, 0)) || !vka_cache_reserve(fd, (off_t)size)) return 0;
         flags = MAP_SHARED;
     }
     void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, flags, s->fd, 0);
@@ -138,7 +149,8 @@ static inline int vka_cache_snapshot_publish(vka_cache_snapshot *s, const char *
     // Release the mapping before syncing the file. Only initialized driver bytes are published.
     if (munmap(s->data, s->capacity)) return 0;
     s->data = NULL;
-    if ((size != s->capacity && ftruncate(s->fd, (off_t)size)) || fsync(s->fd) || cancelled() || rename(s->tmp, path)) return 0;
+    if ((size != s->capacity && vka_cache_io(ftruncate(s->fd, (off_t)size))) ||
+        vka_cache_io(fsync(s->fd)) || cancelled() || vka_cache_io(rename(s->tmp, path))) return 0;
     s->tmp[0] = 0;
     vka_cache_drop_pages(s->fd);   // (synced: every page clean, dropped now instead of crowding the game out)
     return 1;
@@ -151,21 +163,23 @@ static inline int vka_cache_publish(const char *path, const void *bytes, size_t 
     int n = snprintf(tmp, sizeof tmp, "%s.tmp", path);
     if (n < 0 || (size_t)n >= sizeof tmp) return 0;
     FILE *file = fopen(tmp, "wb");
-    if (!file) return 0;
+    if (!file) { vka_cache_io(-1); return 0; }
     int ok = 1;
     for (size_t off = 0; off < size;) {
         const size_t chunk = 4u << 20;   // page-aligned on Android, including 16 KiB page devices
         size_t len = size - off;
         if (discard_pages && len > chunk) len = chunk;
         const unsigned char *ptr = (const unsigned char *)bytes + off;
-        if ((cancelled && cancelled()) || fwrite(ptr, 1, len, file) != len) { ok = 0; break; }
+        if (cancelled && cancelled()) { ok = 0; break; }
+        errno = 0;
+        if (fwrite(ptr, 1, len, file) != len || ferror(file)) { vka_cache_io(-1); ok = 0; break; }
         // The blob occupies its own anonymous mapping. The kernel has consumed these bytes.
         if (discard_pages) madvise((void *)ptr, len, MADV_DONTNEED);
         off += len;
     }
     // On storage before the rename: after a sudden restart the new name could hold only zeros, and a cache whose stamp is lost is made again from nothing
-    if (ok && (fflush(file) || fsync(fileno(file)))) ok = 0;
-    if (fclose(file) == 0 && ok && (!cancelled || !cancelled()) && !rename(tmp, path)) return 1;
+    if (ok && (vka_cache_io(fflush(file)) || vka_cache_io(fsync(fileno(file))))) ok = 0;
+    if (!vka_cache_io(fclose(file)) && ok && (!cancelled || !cancelled()) && !vka_cache_io(rename(tmp, path))) return 1;
     unlink(tmp);
     return 0;
 }

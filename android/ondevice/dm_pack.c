@@ -73,7 +73,7 @@ static int interrupted;
 
 // The runner, in Python: what `python3 <tool> args` does, in this process, undone after the run (argv, path, environment, cwd, streams, the tools' modules)
 static const char RUNNER[] =
-"import gc, os, runpy, signal, sys, traceback\n"
+"import errno, gc, os, runpy, signal, sys, traceback\n"
 "_signal, _execs = signal.signal, {k: getattr(os, k) for k in ('fork', 'execv', 'execve')}\n"
 "def _no_signal(s, h):   # signal handlers are the app's: a tool's (patch_nso.py's SIGTERM) is not installed, which also lets it run off Python's main thread\n"
 "    return signal.getsignal(s)\n"
@@ -98,6 +98,11 @@ static const char RUNNER[] =
 "    at = f' ({os.path.basename(tb[-1].filename)}:{tb[-1].lineno})' if tb else ''\n"
 "    return f'[RED] {type(e).__name__}' + (f': {msg}' if msg else '') + at\n"
 "def run(tool, args, env, log):\n"
+"    try: return _run(tool, args, env, log)\n"
+"    except OSError as e:   # even opening or closing the log can run out of space\n"
+"        if e.errno == errno.ENOSPC: return -errno.ENOSPC\n"
+"        raise\n"
+"def _run(tool, args, env, log):\n"
 "    saved = (sys.argv, list(sys.path), dict(os.environ), set(sys.modules), sys.stdout, sys.stderr, os.getcwd())\n"
 "    f = _open(log) if log else None\n"
 "    signal.signal = _no_signal\n"
@@ -119,13 +124,17 @@ static const char RUNNER[] =
 "    except KeyboardInterrupt:   # dm_pack_interrupt\n"
 "        print('[dm_pack] interrupted', file=sys.stderr); code = 130\n"
 "    except BaseException as e:   # an uncaught exception: its traceback, then its type and message as a [RED] line (MemoryError too: the card's out-of-memory text)\n"
-"        code = 1\n"
+"        code = -errno.ENOSPC if isinstance(e, OSError) and e.errno == errno.ENOSPC else 1\n"
 "        try: traceback.print_exc()\n"
 "        except BaseException: pass\n"
 "        try: print(_reason(e), file=sys.stderr)\n"
+"        except OSError as err:\n"
+"            if err.errno == errno.ENOSPC: code = -errno.ENOSPC\n"
 "        except BaseException: pass\n"
 "    finally:\n"
 "        try: sys.stdout.flush(); sys.stderr.flush()\n"
+"        except OSError as err:\n"
+"            if err.errno == errno.ENOSPC: code = -errno.ENOSPC\n"
 "        except Exception: pass\n"
 "        argv, path, environ, mods, out, err, cwd = saved\n"
 "        sys.argv, sys.path[:], sys.stdout, sys.stderr = argv, path, out, err\n"
@@ -139,8 +148,9 @@ static const char RUNNER[] =
 "        for m in set(sys.modules) - mods:\n"
 "            fn = getattr(sys.modules.get(m), '__file__', None) or ''\n"
 "            if not os.path.realpath(fn).startswith(base): sys.modules.pop(m, None)\n"
-"        if f: f.close()\n"
-"        gc.enable(); gc.collect()   # a module's functions and its globals hold each other: without this all a tool kept (the split: every shader's code) stays for the next steps and games\n"
+"        try:\n"
+"            if f: f.close()\n"
+"        finally: gc.enable(); gc.collect()   # a module's functions and its globals hold each other: without this all a tool kept (the split: every shader's code) stays for the next steps and games\n"
 "    return code\n";
 
 int dm_pack_init(const char *home) {
@@ -198,7 +208,7 @@ int dm_pack_run(const char *tool, int argc, char **argv, const char *const *env,
     run_tid = 0;
     if (interrupted) {
         PyThreadState_SetAsyncExc(tid, NULL);   // one not yet delivered (the tool ended first) must not hit the next run
-        if (code != 0) code = 130;              // also when it landed in the runner's own clean-up
+        if (code != 0 && code != -ENOSPC) code = 130;   // a full disk still needs the user's attention
     }
     pthread_mutex_unlock(&ilock);
     if (PyErr_Occurred()) PyErr_Clear();

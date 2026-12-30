@@ -66,9 +66,12 @@ final class ThorProfile {
     static boolean bundledSelected(Context c, String title) {
         return supportsBundledDriver(title) && present(c, DRIVER);
     }
-    // The importer and game run in separate processes and may first request the same archive concurrently.
-    static synchronized void ensureDriver(Context c, String title) throws IOException {
-        if (needsDriver(c, title)) installOnce(c, DRIVER, "thor/turnip.zip");
+    // A resumed GPU pass can beat the launcher's background refresh. Check only the chosen build under
+    // the installer lock before compiling. A failed refresh must reach the importer's storage handling.
+    static synchronized void ensureForPrepare(Context c, String title) throws IOException {
+        if (!onAdreno()) return;
+        String folder = needsDriver(c, title) ? DRIVER : GpuDriver.selectedName(c, title);
+        for (String[] b : bundled()) if (b[0].equals(folder)) installOnce(c, folder, b[1]);
     }
     /** The bundled builds on any Adreno phone, so every game's driver picker lists them (DRIVER is the default on the 6xx, 7xx and 8xx: startsOnBundled); a
      *  removed one comes back at the next start, as the bundled companions do. Reads files: off the UI thread */
@@ -80,7 +83,7 @@ final class ThorProfile {
     private static boolean refreshFailed;   // in this process: the start goes on, the next one tries again
     /** Before a game's start: the driver it can't start without, then the others as far as they go. One that can't be installed again (full storage) stays as it was and stops no game */
     static synchronized void ensureForStart(Context c, String title) throws IOException {
-        ensureDriver(c, title);
+        if (needsDriver(c, title)) installOnce(c, DRIVER, "thor/turnip.zip");
         try { ensureBundled(c); }
         catch (IOException e) { refreshFailed = true; Log.w("nxnative", "bundled drivers not renewed: " + e); }
     }

@@ -1,4 +1,5 @@
 """Capture the driver-visible compute set list before and after the first guest submission."""
+import errno
 import re
 import subprocess
 import tempfile
@@ -27,6 +28,9 @@ class ComputeLayout(unittest.TestCase):
 #include <unistd.h>
 #include <vulkan/vulkan_core.h>
 #include "vka_psogate.h"
+#include "vka_cachefile.h"
+_Atomic int vka_cache_full;
+#define vka_cache_replace test_replace
 #include "../nvn/dmsh_abi_vk.h"
 #define VLOGQ(...)
 #define VLOG(...)
@@ -34,7 +38,9 @@ class ComputeLayout(unittest.TestCase):
 typedef struct { uint64_t key; const dmsh_vk_entry *e; const void *lib; } vka_shader;
 enum { TYPED_ASK, TYPED_PASS, TYPED_PLAY };
 static int vka_cache_replace(const char *path, const char *data, size_t n);
-static uint32_t cs_bytes(const vka_shader *s) { return s->key % 9 == 3 ? 2 << 20 : 4096; }   // some big ones in every group
+enum { NORMAL, DENSE, LIMITED, SLOW };
+static int scenario;
+static uint32_t cs_bytes(const vka_shader *s) { return s->key % (scenario == DENSE ? 9 : 15) == 3 ? 2 << 20 : 4096; }
 typedef int vka_layout;
 static dmsh_vk_header header = {.entry_count = 108};
 static dmsh_vk_entry entries[108];
@@ -64,9 +70,10 @@ static int limit(void *unused) {
     assert(pthread_equal(caller, pthread_self()) && active == 0);
     samples++;
     if (stop && samples == 2) return 0;
-    return samples == 4 ? 1 : 7;
+    if (samples == 4) return 1;
+    return scenario == LIMITED && samples > 4 ? 4 : 7;
 }
-static int vka_pso_prep_heavy(uint64_t k) { return k == 20 ? 2 : 0; }   // (2: alone)
+static int vka_pso_prep_heavy(uint64_t k) { return k == 20 ? 2 : (scenario == SLOW && k == 35); }   // (2: alone)
 static int g_cs_lanes, reads, unreadable;
 static int one_lane_forced(uint64_t key) { return key == 34; }
 static int cs_variant(const vka_shader *s) { assert(s->lib == &g_lib && s->key == s->e->key); return DMSH_VK_MOD_BASE; }
@@ -90,7 +97,13 @@ static int vka_pso_prep_skip(uint64_t k) { return k == 22; }
 #define vka_pso_crash_skip(cs) 0
 #define INT_KEY_XOR 0x494e545645525331ull
 static int group;
-static void vka_pso_prep_begin(const uint64_t *keys, int n) { group = n; }
+static void vka_pso_prep_begin(const uint64_t *keys, int n) {
+    group = n;
+    if (n && keys[0] == 21) {   // after the isolated job, key 22 skipped
+        int end = scenario == LIMITED ? 52 : scenario == SLOW ? 76 : scenario == DENSE ? 84 : 100;
+        assert(n == end - 21 && keys[n - 1] == (uint64_t)end);
+    }
+}
 static void vka_pso_prep_end(const uint64_t *keys, int n) {
     assert(active == 0);
     for (int i = 0; i < n; i++) assert(keys[i] > 109 ? second[keys[i] ^ INT_KEY_XOR] : seen[keys[i]]);
@@ -137,6 +150,7 @@ static int vka_pso_checkpoint(void) {
     saved = 0;
     for (int k = 1; k <= 109 && (seen[k] || k == 22); k++) saved++;
     if (saved == 109 && second[30] && second[31]) saved = 112;
+    if (write_error == ENOSPC) { errno = ENOSPC; vka_cache_io(-1); return 1; }   // delayed error closing a published snapshot
     return !write_error;
 }
 static void vka_pso_logged_open(void) {}   // t_vk_nvn.c tests the real one
@@ -174,12 +188,13 @@ int main(int argc, char **argv) {
     stop = 1;
     assert(nxhost_vk_prepare_compute(limit, NULL) == 1 && saved == 11);   // up to the matrix kernel, 12
     stop = 0;
+    scenario = atoi(argv[5]);
     fail = atoi(argv[2]);
     write_error = atoi(argv[3]); rays = atoi(argv[4]);
     int rc = nxhost_vk_prepare_compute(limit, NULL);
     unsigned cursor = compute_cursor_read(argv[1], 42, 109, 106, &skipped, &old);
     if (rays) { assert(rc == 0 && cursor == 109 && skipped == 3); return 0; }   // left out, not failed: the preparation ends
-    if (write_error) assert(rc == -3 && cursor == 11 && saved == 100);
+    if (write_error) assert(rc == (write_error == ENOSPC ? -ENOSPC : -3) && cursor == 11 && saved == 100);
     else if (fail) assert(rc == -2 && cursor == 100);
     else {
         assert(rc == 0 && cursor == 109 && skipped == 2 && beside);
@@ -245,8 +260,10 @@ int main(int argc, char **argv) {
             exe = Path(temp, 'import')
             subprocess.run(['clang', '-std=gnu11', '-Werror', '-I', str(DM / 'third_party/vulkan-headers/include'), '-I', str(VK), '-o', str(exe),
                             str(path), '-pthread'], check=True)
-            for error, save, rays in [('0', '0', '0'), ('104', '0', '0'), ('0', '1', '0'), ('104', '0', '104')]:
-                subprocess.run([exe, Path(temp, error + save + rays), error, save, rays], check=True, timeout=10)
+            cases = [(0, 0, 0, mode) for mode in range(4)]
+            cases += [(104, 0, 0, 0), (0, 1, 0, 0), (0, errno.ENOSPC, 0, 0), (104, 0, 104, 0)]
+            for i, args in enumerate(cases):
+                subprocess.run([exe, Path(temp, str(i)), *map(str, args)], check=True, timeout=10)
 
     def test_import_and_guest_layouts_and_cursor(self):
         device = (VK / 'vka_dev.c').read_text()

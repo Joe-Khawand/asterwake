@@ -4,6 +4,7 @@
 #include <dirent.h>
 #include "vka_spvpatch.h"
 #include "vka.h"
+#include "vka_partshdr.h"
 extern int nvn_gob_switch2;   // tex/nvn_deswizzle.h
 #include "nvn_protos.h"
 #include "nvn_count.h"
@@ -1413,10 +1414,24 @@ static void g_parts(void) {
     { unsigned d = 0, all = 0; CHECK((q = fopen("cursor.parts", "r"))); T(fscanf(q, "1 %*x %u %u", &d, &all) == 2 && d == 3 && all == 9, "parts: play leaves the record of an open pass at %u of %u, expected 3 of 9", d, all); fclose(q); }
     {   // the order of the bindings: a game plays with the one its parts were made in; an import makes parts that fit every partner, also over an older store
         static const char *const made[] = {"DM_VK_OTHER=1\n", "DM_VK_OTHER=1\npixel bindings first\n"}; char moved[1120]; int got[4], ip = vka_importing;
-        vka_importing = 0; for (int i = 0; i < 2; i++) { CHECK((q = fopen(set, "w"))); fputs(made[i], q); fclose(q); got[i] = vka_parts_order(); }
-        snprintf(moved, sizeof moved, "%s.away", ix); CHECK(!rename(ix, moved)); got[2] = vka_parts_order(); CHECK(!rename(moved, ix)); vka_importing = 1; got[3] = vka_parts_order(); vka_importing = ip;
+        vka_importing = 0;
+        for (int i = 0; i < 2; i++) {
+            CHECK((q = fopen(set, "w"))); fputs(made[i], q); fclose(q);
+            vka_part_options opts = vka_parts_options(); got[i] = opts.order;
+            T(!opts.raw_pages, "parts: old store %d unexpectedly enabled page lookups", i);
+        }
+        CHECK((q = fopen(set, "a"))); fputs("shared fragment page lookups\n", q); fclose(q);
+        vka_part_options pages = vka_parts_options();
+        T(pages.raw_pages && pages.order == 1, "parts: play missed the stored page or binding choice");
+        snprintf(moved, sizeof moved, "%s.away", ix); CHECK(!rename(ix, moved));
+        vka_part_options empty = vka_parts_options(); got[2] = empty.order;
+        T(!empty.raw_pages, "parts: a stale settings file enabled page lookups");
+        CHECK(!rename(moved, ix)); CHECK((q = fopen(set, "w"))); fputs(made[1], q); fclose(q);
+        vka_importing = 1;
+        vka_part_options next = vka_parts_options(); got[3] = next.order; vka_importing = ip;
+        T(next.raw_pages, "parts: old settings prevented upgrading during preparation");
         char *sw = getenv("DM_VK_FREE_PARTS"); if (sw) sw = strdup(sw); setenv("DM_VK_FREE_PARTS", "0", 1); nxhost_env_changed(); int off[2]; vka_importing = 1;   // (an import where free parts are not possible)
-        for (int i = 0; i < 2; i++) { CHECK((q = fopen(set, "w"))); fputs(made[i], q); fclose(q); off[i] = vka_parts_order(); }
+        for (int i = 0; i < 2; i++) { CHECK((q = fopen(set, "w"))); fputs(made[i], q); fclose(q); off[i] = vka_parts_options().order; }
         vka_importing = ip; if (sw) setenv("DM_VK_FREE_PARTS", sw, 1); else unsetenv("DM_VK_FREE_PARTS"); nxhost_env_changed(); free(sw);
         T(off[0] == 0 && off[1] == 1, "parts: an import without free parts takes the orders %d and %d over the older stores, expected theirs, 0 and 1", off[0], off[1]);
         T(got[0] == 0 && got[1] == 1 && got[2] == 0 && got[3] == 2, "parts: the order is %d in an older store, %d in one of pixel bindings first, %d without one in play, %d in an import over the second; expected 0 1 0 2", got[0], got[1], got[2], got[3]);
@@ -1789,15 +1804,15 @@ static void g_free(void) {
     T(COMPILED() == made && strstr(l, " 0 of another state, 0 damaged"), "free: a draw without a pixel shader made %d compiles, expected none: %.300s", COMPILED() - made, strstr(l, "shader parts store") ? strstr(l, "shader parts store") : l);
     FILE *q = fopen(set, "r"); CHECK(q); was[fread(was, 1, sizeof was - 1, q)] = 0; fclose(q); T(strstr(was, "parts that fit every partner\n"), "free: the store's settings do not name its order: %s", was);
     {   // the settings of an older store
-        CHECK((q = fopen(set, "w"))); fputs("pixel bindings first\n", q); fclose(q); int ip = vka_importing; vka_importing = 0; int before = vka_parts_order(); vka_importing = ip;
-        r = nxhost_vk_prepare_parts(some, &two); vka_importing = 0; int after = vka_parts_order(); vka_importing = ip;
+        CHECK((q = fopen(set, "w"))); fputs("pixel bindings first\n", q); fclose(q); int ip = vka_importing; vka_importing = 0; int before = vka_parts_options().order; vka_importing = ip;
+        r = nxhost_vk_prepare_parts(some, &two); vka_importing = 0; int after = vka_parts_options().order; vka_importing = ip;
         T(r == 0 && before == 1 && after == 2, "free: the pass over an older store returns %d, the order %d before and %d after it, expected 0 1 2", r, before, after);
     }
     {   // the store is full while one of an older order is made anew: the old order's parts go (here one that lies behind the limit), the next process makes the rest
         struct { uint64_t id, off, sum, check; uint32_t len, raw; } old = {.id = 77, .off = 1 << 20, .len = 16, .raw = 16}; old.check = vka_pw_fnv(&old, sizeof old, VKA_PW_FNV0);
         int c0 = COMPILED(), n0, d = open(ix, O_WRONLY | O_APPEND), r2; CHECK(!stat(ix, &st)); n0 = (int)(st.st_size - 40) / 40; CHECK(d >= 0 && write(d, &old, sizeof old) == sizeof old); close(d); CHECK(!truncate(bl, (1 << 20) + 16));
         CHECK((q = fopen(set, "w"))); fputs("pixel bindings first\n", q); fclose(q); setenv("DM_VK_PARTS_MB", "1", 1); nxhost_env_changed();
-        r = nxhost_vk_prepare_parts(some, &two); r2 = nxhost_vk_prepare_parts(some, &two); setenv("DM_VK_PARTS_MB", "4096", 1); nxhost_env_changed(); int ip = vka_importing; vka_importing = 0; int after = vka_parts_order(); vka_importing = ip;
+        r = nxhost_vk_prepare_parts(some, &two); r2 = nxhost_vk_prepare_parts(some, &two); setenv("DM_VK_PARTS_MB", "4096", 1); nxhost_env_changed(); int ip = vka_importing; vka_importing = 0; int after = vka_parts_options().order; vka_importing = ip;
         CHECK(!stat(ix, &st)); int n1 = (int)(st.st_size - 40) / 40;
         T(r == 1 && r2 == 0 && after == 2 && n1 == n0 && COMPILED() == c0, "free: a full store of an older order gives %d, then %d, order %d, %d parts of %d after %d compiles; expected 1 0 2, the same parts and none", r, r2, after, n1, n0, COMPILED() - c0);
         char left[1150]; snprintf(left, sizeof left, "%s.new", ix); T(access(left, F_OK), "free: the new index is left beside the store");

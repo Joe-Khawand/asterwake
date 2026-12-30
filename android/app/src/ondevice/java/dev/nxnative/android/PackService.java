@@ -1021,7 +1021,13 @@ public final class PackService extends Service {
                     break;
                 }
                 failure = null;
-                String fail = step(j, i);
+                String fail;
+                try { fail = step(j, i); }
+                catch (IOException e) {
+                    if (!PrepareText.storageFull(e.getMessage())) throw e;
+                    stopReason = "storage";
+                    fail = "interrupted";
+                }
                 j.ended(s);
                 boolean published = j.preparesGpu() && s.equals("pack") && fail == null;
                 if (stopReason != null && !published) { j.stepState(s, "pending"); break; }
@@ -1136,6 +1142,7 @@ public final class PackService extends Service {
                 return false;
             });
             stepLog(j, gpu.message);
+            if (gpu.storageFull) stopReason = "storage";
             if (stopReason != null) break;
             if (gpu.complete) { j.finishGpu(this); return true; }
             if (gpu.again) {
@@ -1571,7 +1578,7 @@ public final class PackService extends Service {
             PackEngine.setenv("DMSH_VK_PROCS", String.valueOf(shaderWorkers));
             PackEngine.setenv("DMSH_VK_XLATE_J", String.valueOf((shaderWorkers + 1) / 2));
             PackEngine.setenv("DMSH_VK_ROWS", "0");   // compute modules only DM_VK_SHUFFLE_LDS=2 would take (without them it takes the usual ones): up to a quarter of a library
-            PackEngine.setenv("DMSH_VK_ZSTD", "9");   // the builder's own 19 makes the step a third longer for a library a sixth smaller
+            PackEngine.setenv("DMSH_VK_ZSTD", "3");   // as in play. Resume keeps results made at earlier levels.
         }
         // Tests: ondevice/env.txt, KEY=VALUE lines, overrides any of the above for the tools (e.g. DMSH_VK_XLATE_J=6 to compare the translator's threads)
         File envFile = new File(od, "env.txt");
@@ -1600,7 +1607,10 @@ public final class PackService extends Service {
                     argv = args.toArray(new String[0]);
                 }
             } catch (InterruptedException e) { return "interrupted"; }
-            catch (IOException e) { return e.getMessage(); }
+            catch (IOException e) {
+                if (PrepareText.storageFull(e.getMessage())) throw e;
+                return e.getMessage();
+            }
         }
         boolean asksInPlay = generated && ShaderLibs.layerCovers(j.titleId(), Prefs.layerEnv(this, j.titleId()));
         PackEngine.setenv("DMSH_VK_PARTIAL", s.equals("shaders") && leavesOut.contains(s) ? "1" : "0");
@@ -1700,6 +1710,10 @@ public final class PackService extends Service {
         }
         if (code != 0) {
             String why = tail.reason();   // the last [RED] line, or a traceback's last line after it (PrepareText.StopReason)
+            if (code == PackEngine.NO_SPACE || PrepareText.storageFull(why)) {
+                stopReason = "storage";   // keep the step pending and the rest of the queue waiting for Resume
+                return "interrupted";
+            }
             // Once more, from the kept results: only what did not read or build is tried again, then left out and counted (Pack.incomplete tells the player)
             if (asksInPlay && PrepareText.canLeaveOut(why) && leavesOut.add(s)) {
                 stepLog(j, "tries again, and goes on without what still fails: " + why);

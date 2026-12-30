@@ -167,6 +167,7 @@ int main(void) {
 #include <pthread.h>
 #include <stdatomic.h>
 #include "vka_cachefile.h"
+_Atomic int vka_cache_full;
 #include "vka_psogate.h"
 #define usleep(n) ((void)0)
 #define VKA_ENV(k, d) (d)
@@ -187,7 +188,7 @@ static void pass_progress(const char *s, unsigned done, unsigned total, unsigned
     made_on_disk = done - skipped;
     if (done == total) full++;
 }
-static int vka_pso_checkpoint(void) { saved++; return !fail_save; }
+static int vka_pso_checkpoint(void) { saved++; if (fail_save == ENOSPC) { errno = ENOSPC; vka_cache_io(-1); } return !fail_save; }
 static uint64_t now_ns(void) { return 1; }
 ''' + section(pso, 'static _Atomic int g_prep;\n', '// Compute pipelines during the boot hold') + r'''
 static void pw_start(int n, int hold) { g_pw_threads = n; }
@@ -239,6 +240,11 @@ int main(void) {
     fail_save = 1;
     assert(run(2, -1) == -3 && !closed && !full && saved);
     assert(run(2, 0) == -3 && !closed && !full && saved);
+    fail_save = ENOSPC;
+    assert(run(2, -1) == -ENOSPC && !closed && !full && saved);
+    vka_cache_full = 0;
+    assert(run(2, 0) == -ENOSPC && !closed && !full && saved);
+    vka_cache_full = 0;
     g_pw_checked = g_pw_target;
     fail_save = 1;
     assert(run(2, 2) == -3 && !closed && !full && saved);

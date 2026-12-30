@@ -16,6 +16,7 @@ class PackStarter(unittest.TestCase):
 #include "vka_pwlist.h"
 #include "vka_pwpriority.h"
 #include "vka_cachefile.h"
+_Atomic int vka_cache_full;
 #include <assert.h>
 #include <stdatomic.h>
 #include <pthread.h>

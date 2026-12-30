@@ -244,9 +244,11 @@ The [2.0.0 release page](https://github.com/Link-248/asterwake/releases/tag/v2.0
 | [SPIRV-Headers](https://github.com/KhronosGroup/SPIRV-Headers/tree/vulkan-sdk-1.4.363.0) for the validator | vulkan-sdk-1.4.363.0 | Khronos terms, per-file grants unconfirmed | `spirv-headers/LICENSE` |
 
 Asterwake embeds the Android Python distribution without its test suite, IDLE, Tkinter, turtle demos, ensurepip, lib2to3 and test extensions.
-It adds the libraries above, a native launcher and a separate archive of preparation tools. The validator changes number the blocks for dominance queries,
-read the module once and avoid repeated validation work for types and built-ins. See the [dominance](../dm/gfx/tools/dmsh_xlate_android/spirv-tools-dominance.patch)
-and [instruction reading](../dm/gfx/tools/dmsh_xlate_android/spirv-tools-one-reading.patch) patches.
+It adds the libraries above, a native launcher and a separate archive of preparation tools. The validator changes number blocks for dominance queries,
+read the module once, avoid repeated checks on types and built-ins and speed up ID and control-flow lookups. See the
+[dominance](../dm/gfx/tools/dmsh_xlate_android/spirv-tools-dominance.patch),
+[instruction reading](../dm/gfx/tools/dmsh_xlate_android/spirv-tools-one-reading.patch)
+and [control flow](../dm/gfx/tools/dmsh_xlate_android/spirv-tools-flow.patch) patches.
 
 ### Display, drivers and controls
 

@@ -94,8 +94,7 @@ POST = '''    uint f = o0, g = o1, h = o2;
 LOADS = 6   # the calls main is left with after cache_raw_loads: four wide loads, the run of four and the run of two
 
 
-def build(d, more='', io='readonly', pre=''):
-    """the fixture as finish hands it to the pass → (module before, module after, the pass's result, spirv-val's result of the module after)"""
+def prepare(d, more='', io='readonly', pre=''):
     (d / 's.vert').write_text(SHADER.replace('@MORE@', more).replace('@IO@', io).replace('@PRE@', pre))
     r = subprocess.run(['glslangValidator', '-V', '--target-env', 'vulkan1.2', str(d / 's.vert'), '-o', str(d / 's.spv')], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -104,6 +103,12 @@ def build(d, more='', io='readonly', pre=''):
     spv.loop_pool_search(m)
     tables, runs = {next(v['id'] for v in m.resources() if v['binding'] == 0)}, {}
     spv.cache_raw_loads(m, tables, runs)
+    return m, tables, runs
+
+
+def build(d, more='', io='readonly', pre=''):
+    """the fixture as finish hands it to the pass → (module before, module after, the pass's result, spirv-val's result of the module after)"""
+    m, tables, runs = prepare(d, more, io, pre)
     before = spv.Module(m.data())
     n = spv.direct_raw_loads(m, tables, runs)
     (d / 'r.spv').write_bytes(m.data())
@@ -141,6 +146,18 @@ class GmemDirect(unittest.TestCase):
 
     def test_valid(self):
         for val in (self.val, self.forked[3]): self.assertEqual(val.returncode, 0, val.stdout + val.stderr)
+
+    def test_worker_releases_module_before_batch_collection(self):
+        import gc, weakref
+        with tempfile.TemporaryDirectory() as t:
+            m, tables, runs = prepare(Path(t))
+        ref = weakref.ref(m)
+        if gc.isenabled(): self.addCleanup(gc.enable)
+        gc.disable()
+        self.assertEqual(spv.direct_raw_loads(m, tables, runs), LOADS)
+        self.assertEqual(m.data(), self.after.data())
+        del m
+        self.assertIsNone(ref())
 
     def test_shape(self):
         """every load of main is read directly in the copy: it calls nothing, and the original's calls are all still there, after it"""

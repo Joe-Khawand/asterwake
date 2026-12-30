@@ -36,11 +36,23 @@ static _Atomic uint64_t g_pt_loads, g_pt_other, g_pt_bad, g_pt_ns, g_pt_read_ns,
 
 static int parts_on(void) { static _Atomic int v = -1; int r = atomic_load(&v); if (r < 0) { r = VKA_ENV("DM_VK_PARTS", 0) != 0; atomic_store(&v, r); } return r; }
 #include "vka_partid.h"
+// Test the full pair even when this job only fetches one stage. A fragment
+// linked to geometry or tessellation can need a different driver program.
+static int pt_paired(vka_shader *const sh[VKA_NSTAGE]) {
+    if (!V.paired_fs || !sh[0] || !sh[1]) return 0;
+    for (int i = 2; i < VKA_NSTAGE; i++) if (sh[i]) return 0;
+    return 1;
+}
 // Both the pass and a load use the shader's canonical name, its part layout, the state and the module choices made by pstate_fill.
-static uint64_t pt_id(vka_shader *const pair[2], uint64_t layout, const vka_gkey *k, int fs, uint8_t picked) {
+static uint64_t pt_module_id(vka_shader *const pair[VKA_NSTAGE], uint64_t layout, const vka_gkey *k, int fs, uint8_t picked, int pages) {
     const vka_shader *sh = pair[fs]; uint64_t key = sh->key, content = sh->chash; vka_shader_same(&key, &content);
     int slot = fs ? vka_memu_fragment_slot(pair[0], pair[1]) : 0;   // a mesh draw's primitive number
+    if (fs && pages) picked |= VKPT_PAGES;
+    if (fs && pt_paired(pair)) picked |= VKPT_PAIRED;
     return vkpt_id(key, content, layout, k, fs, slot, !V.clip_ctl && (sh->e->flags & DMSH_VK_F_GL_DEPTH), picked);
+}
+static uint64_t pt_id(vka_shader *const pair[VKA_NSTAGE], uint64_t layout, const vka_gkey *k, int fs, uint8_t picked) {
+    return pt_module_id(pair, layout, k, fs, picked, V.raw_pages);
 }
 // A geometry shader can even change with the pixel inputs. Use the actual GPL modules, stages,
 // subgroup sizes and depth specialization, with the stable layout id in place of driver handles.
@@ -61,7 +73,7 @@ static int pt_pick(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, cons
     if (!more && !rewrite && (fs ? k->samples <= 1 && !(k->a2c & 1) && !k->alpha_func : !k->vp_swz)) return 1;
     pstate *P = calloc(1, sizeof *P);
     if (!P) return -1;   // pause the pass, do not lose the request
-    int ok = pstate_fill(P, sh, lay, k);
+    int ok = pstate_fill_parts(P, sh, lay, k, 1u << fs);
     if (ok && more) {
         gpl_parts G; gpl_keys(P, k, &G); *code = pt_pre_id(P, &G);
     } else if (ok) {
@@ -83,10 +95,32 @@ static void pt_header(vkpt_hdr *h) {
     vkpt_header(h, V.props.pipelineCacheUUID, vkpt_tu_debug(getenv("TU_DEBUG")));   // (its compile options, not a library: ptrec.id)
 }
 static void pt_close(void) {
-    if (g_pt_fd >= 0) close(g_pt_fd);
-    if (g_pt_ix >= 0) close(g_pt_ix);
+    if (g_pt_fd >= 0) vka_cache_io(close(g_pt_fd));
+    if (g_pt_ix >= 0) vka_cache_io(close(g_pt_ix));
     free(g_pt_stage); g_pt_stage = NULL;
     free(g_pt); free(g_pt_slot); g_pt = NULL; g_pt_slot = NULL; g_pt_fd = g_pt_ix = -1; g_pt_end = 0; g_pt_n = 0; atomic_store(&g_pt_disk, 0);
+}
+// A full device can accept a prefix without setting errno. Finish the record or get the error on the next write.
+static int pt_write(int fd, const void *data, size_t n, off_t at) {
+    const uint8_t *p = data;
+    while (n) {
+        ssize_t k = at < 0 ? write(fd, p, n) : pwrite(fd, p, n, at);
+        if (k < 0 && errno == EINTR) continue;
+        if (k <= 0) { if (k < 0) vka_cache_io(-1); return 0; }
+        p += k; n -= k;
+        if (at >= 0) at += k;
+    }
+    return 1;
+}
+// Check delayed errors before marking the pass done. The recorded pipelines can still read the blobs.
+static int pt_finish(void) {
+    char path[1100]; snprintf(path, sizeof path, "%s.parts", g_pc_path);
+    int ok = !vka_cache_io(fsync(g_pt_fd));
+    if (vka_cache_io(fsync(g_pt_ix))) ok = 0;
+    if (vka_cache_io(close(g_pt_fd))) ok = 0;
+    if (vka_cache_io(close(g_pt_ix))) ok = 0;
+    g_pt_ix = -1; g_pt_fd = open(path, O_RDONLY | O_CLOEXEC);
+    return ok && g_pt_fd >= 0;
 }
 // Compaction moves the old index aside only after both new files are synced. Until the
 // data rename, .parts.new still exists and .idx.old matches. Afterwards .idx.new matches.
@@ -114,12 +148,12 @@ static int pt_open(uint32_t more) {
     snprintf(path, sizeof path, "%s.parts", g_pc_path);
     pt_header(&want); pt_close();
     int flags = more ? O_RDWR | O_CREAT | O_CLOEXEC : O_RDONLY | O_CLOEXEC;
-    g_pt_ix = pt_open_index(g_pc_path, more != 0); g_pt_fd = open(path, flags, 0644);
+    g_pt_ix = vka_cache_io(pt_open_index(g_pc_path, more != 0)); g_pt_fd = vka_cache_io(open(path, flags, 0644));
     if (g_pt_fd < 0 || g_pt_ix < 0 || fstat(g_pt_ix, &st) || fstat(g_pt_fd, &bs)) goto none;
     ssize_t got = pread(g_pt_ix, &h, sizeof h, 0);
     if (got < 0 || (got < (ssize_t)sizeof h && st.st_size >= (off_t)sizeof h)) goto none;
     int same = got == sizeof h && !memcmp(&h, &want, sizeof h);
-    if (!same && (!more || ftruncate(g_pt_ix, 0) || ftruncate(g_pt_fd, 0) || pwrite(g_pt_ix, &want, sizeof want, 0) != sizeof want)) goto none;
+    if (!same && (!more || vka_cache_io(ftruncate(g_pt_ix, 0)) || vka_cache_io(ftruncate(g_pt_fd, 0)) || !pt_write(g_pt_ix, &want, sizeof want, 0))) goto none;
     uint32_t n = same ? (uint32_t)((st.st_size - sizeof h) / sizeof *g_pt) : 0, ok = 0;
     if ((uint64_t)n + more > 1u << 30) goto none;
     for (g_pt_cap = 256; g_pt_cap < 2 * (n + more); g_pt_cap *= 2) {}
@@ -130,7 +164,7 @@ static int pt_open(uint32_t more) {
         *pt_find(g_pt[ok].id) = ok + 1;
         if (g_pt[ok].off + g_pt[ok].len > g_pt_end) g_pt_end = g_pt[ok].off + g_pt[ok].len;
     }
-    if (more && ok < n && ftruncate(g_pt_ix, (off_t)(sizeof h + ok * sizeof *g_pt))) goto none;
+    if (more && ok < n && vka_cache_io(ftruncate(g_pt_ix, (off_t)(sizeof h + ok * sizeof *g_pt)))) goto none;
     memset(g_pt + ok, 0, (n - ok) * sizeof *g_pt);
     g_pt_n = ok; atomic_store(&g_pt_disk, ok);
     VLOGQ(pso, "shader parts store: %u parts, %llu MiB on disk%s", ok, (unsigned long long)(g_pt_end >> 20), same ? "" : "; started again (none yet, or another driver or its options)");
@@ -142,13 +176,13 @@ none:
 // Under g_pt_mu, or after the workers have stopped. A second name may refer to a blob already in the store.
 static int pt_index(ptrec *r, ptrec w) {
     uint32_t n = atomic_load(&g_pt_disk); w.check = pt_check(&w);
-    if (pwrite(g_pt_ix, &w, sizeof w, (off_t)(sizeof(vkpt_hdr) + n * sizeof w)) != sizeof w) return 0;
+    if (!pt_write(g_pt_ix, &w, sizeof w, (off_t)(sizeof(vkpt_hdr) + n * sizeof w))) return 0;
     *r = w; atomic_store(&g_pt_disk, n + 1); return 1;
 }
 static int pt_put(ptrec *r, const uint8_t *blob, uint32_t len, uint32_t raw) {   // r's blob, then its record
     pthread_mutex_lock(&g_pt_mu);
     ptrec w = {.id = r->id, .off = g_pt_end, .sum = vka_pw_fnv(blob, len, VKA_PW_FNV0), .len = len, .raw = raw};
-    int ok = (!len || pwrite(g_pt_fd, blob, len, (off_t)w.off) == (ssize_t)len) && pt_index(r, w);
+    int ok = pt_write(g_pt_fd, blob, len, (off_t)w.off) && pt_index(r, w);
     if (ok) g_pt_end += len;
     pthread_mutex_unlock(&g_pt_mu);
     return ok;
@@ -157,19 +191,33 @@ static int pt_put(ptrec *r, const uint8_t *blob, uint32_t len, uint32_t raw) {  
 // a new one, or one that starts again, gets them first. So only the import process (vka_importing) starts with them first: a game played without a store keeps the order its
 // driver cache was made in
 static const char pt_pixel_first[] = "pixel bindings first\n", pt_free[] = "parts that fit every partner\n";
+static const char pt_pages[] = "shared fragment page lookups\n";
+static const char pt_pair_mode[] = "paired fragment libraries\n";
 // Free parts only where vka_order_init takes them (the driver's descriptors have the sizes they need): elsewhere an older store keeps its order
-int vka_parts_order(void) {   // 0 the vertex shader's first, 1 the pixel shader's, 2 parts that fit every partner (DM_VK_FREE_PARTS)
-    const int fresh = !vka_importing ? 0 : VKA_ENV("DM_VK_FREE_PARTS", V.ssbo_units != 0) ? 2 : 1;
+vka_part_options vka_parts_options(void) {   // order 0 vertex first, 1 pixel first, 2 parts that fit every partner
+    vka_part_options opt = {0};
     char base[1024], path[1120], made[2048]; vkpt_hdr want, h; struct stat st; FILE *f;
-    if (!parts_on()) return 0;
-    pc_name(base, sizeof base); if (!base[0]) return 0;
-    int fd = pt_open_index(base, 0); if (fd < 0) return fresh;
+    if (!parts_on()) return opt;
+    pc_name(base, sizeof base); if (!base[0]) return opt;
+    if (vka_importing) {
+        opt.order = VKA_ENV("DM_VK_FREE_PARTS", V.ssbo_units != 0) ? 2 : 1;
+        opt.raw_pages = 1;
+        opt.paired_fs = 1;
+    }
+    int fd = pt_open_index(base, 0); if (fd < 0) return opt;
     pt_header(&want);
     int holds = pread(fd, &h, sizeof h, 0) == sizeof h && !memcmp(&h, &want, sizeof h) && !fstat(fd, &st) && st.st_size >= (off_t)(sizeof h + sizeof(ptrec)); close(fd);
-    if (!holds || fresh == 2) return fresh;   // (a preparation makes the parts of an older order anew; until it has, a game plays with those: the .set file still names theirs)
-    snprintf(path, sizeof path, "%s.parts.set", base); if (!(f = fopen(path, "r"))) return 0;
+    if (!holds) return opt;
+    // Only new stores opt in to paired keys. An import that resumes an
+    // older store keeps all the unrestricted fragments it already has.
+    opt.paired_fs = 0;
+    if (opt.order != 2) opt.order = 0;
+    snprintf(path, sizeof path, "%s.parts.set", base); if (!(f = fopen(path, "r"))) return opt;
     made[fread(made, 1, sizeof made - 1, f)] = 0; fclose(f);
-    return strstr(made, pt_free) ? 2 : strstr(made, pt_pixel_first) != NULL;
+    opt.paired_fs = strstr(made, pt_pair_mode) != NULL;
+    if (opt.order != 2) opt.order = strstr(made, pt_free) ? 2 : strstr(made, pt_pixel_first) != NULL;
+    if (!vka_importing) opt.raw_pages = strstr(made, pt_pages) != NULL;
+    return opt;
 }
 // The switches the store was made with against those in force: 1 = the same; both texts for the log
 static size_t pt_set_now(char *b, size_t n) {
@@ -178,6 +226,8 @@ static size_t pt_set_now(char *b, size_t n) {
     if (pre_layout_on() && m + sizeof own <= n) { memcpy(b + m, own, sizeof own); m += sizeof own - 1; }
     if (vka_vs_base && m + sizeof pt_pixel_first <= n) { memcpy(b + m, pt_pixel_first, sizeof pt_pixel_first); m += sizeof pt_pixel_first - 1; }
     if (vka_free_parts && m + sizeof pt_free <= n) { memcpy(b + m, pt_free, sizeof pt_free); m += sizeof pt_free - 1; }
+    if (V.raw_pages && m + sizeof pt_pages <= n) { memcpy(b + m, pt_pages, sizeof pt_pages); m += sizeof pt_pages - 1; }
+    if (V.paired_fs && m + sizeof pt_pair_mode <= n) { memcpy(b + m, pt_pair_mode, sizeof pt_pair_mode); m += sizeof pt_pair_mode - 1; }
     // The same: rules of the build that are on without their switch (set, a switch is a line above)
     const struct { const char *key, *line; int on; } rule[] = {{"DM_VK_FS_NAN_ZERO", "colours under alpha 0 finite\n", 1},
         {"DM_VK_LOW_BITS", "integer results from constants\n", 1}, {"DM_VK_LOAD_SINK", "memory reads next to their uses\n", vka_load_sink_on()}};
@@ -197,27 +247,41 @@ static int pt_set_save(void) {
     char path[1120], now[2048]; snprintf(path, sizeof path, "%s.parts.set", g_pc_path);
     return vka_cache_replace(path, now, pt_set_now(now, sizeof now));
 }
-// The parts this pass, or one stopped before it with the same settings, has tried or made: g_pt_tried by record. Written after the part's record, so a stop loses no more than the last ones
+// Checkpoints name both the part and its stored bytes. A stop can lose a replacement
+// index record but leave its checkpoint and an older part with the same ID. The
+// stored checksum survives compaction, which changes offsets and record numbers.
+typedef struct { uint64_t id, sum; } pt_attempt;
 static uint8_t *g_pt_tried; static int g_pt_tfd = -1;
 static uint32_t pt_tried_open(int renew) {   // the parts known; again after pt_compact, which numbers the records anew
-    char path[1120], now[2048], was[2048]; uint64_t id[512]; ssize_t r; uint32_t n = 0; size_t m = pt_set_now(now, sizeof now - 2);
+    char path[1120], now[2051], was[2051]; pt_attempt a[256]; ssize_t r; uint32_t n = 0;
+    now[0] = 1;   // format with checksums (older files start with the settings text)
+    size_t m = 1 + pt_set_now(now + 1, sizeof now - 3);
     if (renew) now[m++] = '2';   // the old pass could have checked another sample mode under this id
     now[m++] = 0;   // (its end: settings that only begin the same are others)
     snprintf(path, sizeof path, "%s.parts.tried", g_pc_path); free(g_pt_tried); g_pt_tried = calloc(g_pt_n + 1u, 1);
-    if (g_pt_tfd >= 0) close(g_pt_tfd);
-    g_pt_tfd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
-    if (g_pt_tfd < 0 || !g_pt_tried) { if (g_pt_tfd >= 0) close(g_pt_tfd); g_pt_tfd = -1; return 0; }   // (every part is tried, as without the file)
+    if (g_pt_tfd >= 0) vka_cache_io(close(g_pt_tfd));
+    g_pt_tfd = vka_cache_io(open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644));
+    if (g_pt_tfd < 0 || !g_pt_tried) { if (g_pt_tfd >= 0) vka_cache_io(close(g_pt_tfd)); g_pt_tfd = -1; return 0; }   // (every part is tried, as without the file)
     off_t at = (off_t)m;
-    if (pread(g_pt_tfd, was, m, 0) != (ssize_t)m || memcmp(was, now, m)) { if (ftruncate(g_pt_tfd, 0) || pwrite(g_pt_tfd, now, m, 0) != (ssize_t)m) { close(g_pt_tfd); g_pt_tfd = -1; unlink(path); return 0; } }
-    else while ((r = pread(g_pt_tfd, id, sizeof id, at)) >= (ssize_t)sizeof *id) {
-        for (int i = 0; i < r / (ssize_t)sizeof *id; i++) { uint32_t s = *pt_find(id[i]); if (s && !g_pt_tried[s - 1]) { g_pt_tried[s - 1] = 1; n++; } }
-        at += r / (ssize_t)sizeof *id * (ssize_t)sizeof *id;
+    if (pread(g_pt_tfd, was, m, 0) != (ssize_t)m || memcmp(was, now, m)) {
+        if (vka_cache_io(ftruncate(g_pt_tfd, 0)) || !pt_write(g_pt_tfd, now, m, 0)) { vka_cache_io(close(g_pt_tfd)); g_pt_tfd = -1; unlink(path); return 0; }
     }
-    lseek(g_pt_tfd, at, SEEK_SET);   // (over an id a stop cut short)
+    else while ((r = pread(g_pt_tfd, a, sizeof a, at)) >= (ssize_t)sizeof *a) {
+        size_t count = (size_t)r / sizeof *a;
+        for (size_t i = 0; i < count; i++) {
+            uint32_t s = *pt_find(a[i].id);
+            if (s && !g_pt_tried[s - 1] && g_pt[s - 1].sum == a[i].sum) { g_pt_tried[s - 1] = 1; n++; }
+        }
+        at += (off_t)(count * sizeof *a);
+    }
+    lseek(g_pt_tfd, at, SEEK_SET);   // (over a checkpoint a stop cut short)
     return n;
 }
-static void pt_tried(uint64_t id) {
-    pthread_mutex_lock(&g_pt_mu); if (g_pt_tfd >= 0 && write(g_pt_tfd, &id, sizeof id) != sizeof id) { close(g_pt_tfd); g_pt_tfd = -1; } pthread_mutex_unlock(&g_pt_mu);
+static void pt_tried(const ptrec *r) {
+    const pt_attempt a = {r->id, r->sum};
+    pthread_mutex_lock(&g_pt_mu);
+    if (g_pt_tfd >= 0 && !pt_write(g_pt_tfd, &a, sizeof a, -1)) { vka_cache_io(close(g_pt_tfd)); g_pt_tfd = -1; }
+    pthread_mutex_unlock(&g_pt_mu);
 }
 // Two stored names may select identical code (for instance, two sets of target formats retyped by the same masks).
 // Append the second index record only, pointing at the first blob. The workers have all stopped.
@@ -226,12 +290,14 @@ static int pt_alias(ptrec *to, const ptrec *from) {
     ptrec w = *from; w.id = to->id;
     if (to->check == pt_check(&w)) return 1;
     if (!pt_index(to, w)) return 0;
-    pt_tried(w.id); return 1;
+    pt_tried(to); return 1;
 }
-static void pt_tried_close(int through) {
+static void pt_tried_close(int discard) {
     char path[1120]; snprintf(path, sizeof path, "%s.parts.tried", g_pc_path);
-    if (g_pt_tfd >= 0) close(g_pt_tfd);
-    g_pt_tfd = -1; free(g_pt_tried); g_pt_tried = NULL; if (through) unlink(path);
+    if (g_pt_tfd >= 0 && !discard && vka_cache_io(fsync(g_pt_tfd))) discard = 1;
+    if (g_pt_tfd >= 0 && vka_cache_io(close(g_pt_tfd))) discard = 1;
+    g_pt_tfd = -1; free(g_pt_tried); g_pt_tried = NULL;
+    if (discard) unlink(path);
 }
 static void pt_line(char *s) { for (; *s; s++) if (*s == '\n') *s = s[1] ? ' ' : 0; }   // a switch a line, as one line
 static void pt_progress(uint32_t done, uint32_t n, uint32_t skipped);
@@ -415,7 +481,8 @@ static void pt_one(const ptjob *j, pt_group *g) {
         for (int i = 0; i < 2; i++) if (j->need[i]) need[i] = &g_pt[j->need[i] - 1];
         pstate *P = calloc(1, sizeof *P);
         if (!P) { atomic_store(&g->oom, 1); return; }
-        gpl_parts G; int filled = ok && pstate_fill(P, sh, &lay, &k);
+        unsigned parts = (need[0] ? 1u : 0u) | (need[1] ? 2u : 0u);
+        gpl_parts G; int filled = ok && pstate_fill_parts(P, sh, &lay, &k, parts);
         if (filled) gpl_keys(P, &k, &G);
         if (j->p.extra && filled) for (int i = 0; i < 2; i++) if (need[i] && need[i]->id != pt_name(P, &k, &G, i)) {
             VLOG("shader parts before play: a program's module changed since the plan: its parts are left to play"); filled = 0;   // never store a different module under the planned name
@@ -430,7 +497,7 @@ static void pt_one(const ptjob *j, pt_group *g) {
                 if (part[q] && need[q]) {
                     int saved = 1;
                     if (!need[q]->check) { pthread_mutex_lock(&g_pt_mu); saved = pt_index(need[q], *need[q]); pthread_mutex_unlock(&g_pt_mu); }
-                    if (saved) { atomic_fetch_add(&g->kept, 1); pt_tried(need[q]->id); }
+                    if (saved) { atomic_fetch_add(&g->kept, 1); pt_tried(need[q]); }
                     else atomic_fetch_add(&g->failed, 1);
                     need[q] = NULL;
                 }
@@ -445,7 +512,7 @@ static void pt_one(const ptjob *j, pt_group *g) {
         pstate_free(P);
         for (int q = 0; q < 2; q++) if (need[q]) {
             int r = pt_store(need[q], t_part_pc[q], part[q] != VK_NULL_HANDLE);
-            if (r > 0) pt_tried(need[q]->id);
+            if (r > 0) pt_tried(need[q]);
             atomic_fetch_add(r < 0 ? &g->failed : part[q] ? &g->made : &g->none, 1);
             vk.vkDestroyPipelineCache(V.dev, t_part_pc[q], NULL); t_part_pc[q] = VK_NULL_HANDLE;
         }
@@ -455,7 +522,7 @@ static void pt_one(const ptjob *j, pt_group *g) {
 static int pt_take(pt_group *g, int w) {   // worker w's next pair, -1 = no more
     int i = -1;
     pthread_mutex_lock(&g->mu); g->at[w] = -1;
-    while (!g->stop && !atomic_load(&g->failed) && !atomic_load(&g->oom) && g->next < g->n) {
+    while (!g->stop && !vka_cache_full && !atomic_load(&g->failed) && !atomic_load(&g->oom) && g->next < g->n) {
         if (!g->noting && g->open < g->n && g->open - g->next < PT_AHEAD) {
             uint64_t keys[VKPB_MAX]; int nkey = 0, end = g->n - g->next < PT_OPEN ? g->n : g->next + PT_OPEN;
             for (int k = 0; k < VKPG_CAP_MAX; k++) if (g->at[k] >= 0) { keys[nkey++] = g->p[g->at[k]].p.vs; keys[nkey++] = g->p[g->at[k]].p.fs; }
@@ -537,7 +604,7 @@ static int pt_offset(const void *a, const void *b) {
 static int pt_compact(const uint8_t *used, uint32_t more) {
     char path[1100], ix[1120], np[1120], ni[1140]; vkpt_hdr h; uint32_t n = 0; uint64_t end = 0; uint8_t *b = NULL; int ok = 1;
     snprintf(path, sizeof path, "%s.parts", g_pc_path); snprintf(ix, sizeof ix, "%s.idx", path); snprintf(np, sizeof np, "%s.new", path); snprintf(ni, sizeof ni, "%s.new", ix);
-    int fd = open(np, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    int fd = vka_cache_io(open(np, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644));
     ptrec *r = calloc(g_pt_n + 1, sizeof *r);
     for (uint32_t i = 0; r && i < g_pt_n; i++) if (used[i]) r[n++] = g_pt[i];
     // Read in file order. An alias gets the new offset of its neighbour, never a second copy of the blob.
@@ -550,46 +617,53 @@ static int pt_compact(const uint8_t *used, uint32_t more) {
             if (len) {
                 last = r[i].off;
                 uint8_t *q = realloc(b, len); if (!q) { ok = 0; break; } b = q;
-                ok = pread(g_pt_fd, b, len, (off_t)last) == (ssize_t)len && pwrite(fd, b, len, (off_t)end) == (ssize_t)len;
+                ok = pread(g_pt_fd, b, len, (off_t)last) == (ssize_t)len && pt_write(fd, b, len, (off_t)end);
             }
             r[i].off = end; end += len;
         }
         r[i].check = pt_check(&r[i]);
     }
-    ok = ok && r && fd >= 0 && !fsync(fd); free(b); if (fd >= 0) close(fd);
+    ok = ok && r && fd >= 0 && !vka_cache_io(fsync(fd)); free(b); if (fd >= 0 && vka_cache_io(close(fd))) ok = 0;
     pt_header(&h);
-    if (ok) ok = (fd = open(ni, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644)) >= 0;
-    if (ok) { ok = pwrite(fd, &h, sizeof h, 0) == sizeof h && pwrite(fd, r, n * sizeof *r, sizeof h) == (ssize_t)(n * sizeof *r) && !fsync(fd); close(fd); }
+    if (ok) ok = (fd = vka_cache_io(open(ni, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644))) >= 0;
+    if (ok) {
+        ok = pt_write(fd, &h, sizeof h, 0) && pt_write(fd, r, n * sizeof *r, sizeof h) && !vka_cache_io(fsync(fd));
+        if (vka_cache_io(close(fd))) ok = 0;
+    }
     free(r);
     if (!ok) { unlink(np); unlink(ni); return pt_open(more); }   // (no room: the store stays as it is)
     VLOG("shader parts before play: %u of %u stored parts are still used: %llu of %llu MiB kept", n, g_pt_n, (unsigned long long)(end >> 20), (unsigned long long)(g_pt_end >> 20));
     char old[1140]; snprintf(old, sizeof old, "%s.old", ix);
     pt_close();
-    if (rename(ix, old)) { unlink(np); unlink(ni); }
-    else if (!rename(np, path) && !rename(ni, ix)) unlink(old);
+    if (vka_cache_io(rename(ix, old))) { unlink(np); unlink(ni); }
+    else if (!vka_cache_io(rename(np, path)) && !vka_cache_io(rename(ni, ix))) unlink(old);
     // On either failure pt_open_index opens the matching pair.
     return pt_open(more);
 }
-// 0 = all there is to make is made (or the store is full), 1 = the memory or map limit: go on in a new process, -3 = not saved
+// 0 = all there is to make is made (or the store is full), 1 = the memory or map limit: go on in a new process, -3 = not saved, -ENOSPC = wait for space
 __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(void *), void *arg) {
     if (!parts_on()) return 0;
     vka_fp_host("vk-import"); vka_importing = 1;
     if (!vka_init()) return -1;
     pc_open();
-    if (g_unf_blocked) return -3;   // (every shader counts as held back then, so no stored part would seem used)
+    if (g_unf_blocked) return vka_cache_result(-3);   // (every shader counts as held back then, so no stored part would seem used)
     vka_pass_typed(TYPED_PASS);
     pt_layouts();
     ptpair *all = NULL; uint32_t n = pt_pairs(&all), todo = 0, at = 0, total = 0, left = 0, made = 0, none = 0, full = 0; int rc = 0, last = 0;
     if (n == UINT32_MAX) { VLOG("prepare limit: phase=parts reason=allocation object=pairs"); free(all); return 1; }
     int opened = (n || g_pw_load_n || pt_stage_list(NULL)) && gpl_on() && !g_pre_adapt ? pt_open(1) : 0;
+    if (vka_cache_full) { free(all); return -ENOSPC; }
     if (opened < 0) { VLOG("prepare limit: phase=parts reason=allocation object=index"); free(all); return 1; }
-    if (!opened) { VLOGQ(pso, "shader parts before play: none (%u pairs in the game's list, pipeline libraries %s)", n, gpl_on() ? "on" : "off"); pt_progress(0, 0, 0); free(all); return 0; }
+    if (!opened) { VLOGQ(pso, "shader parts before play: none (%u pairs in the game's list, pipeline libraries %s)", n, gpl_on() ? "on" : "off"); pt_progress(0, 0, 0); free(all); return vka_cache_result(0); }
     pt_short(0);
     uint64_t t0 = now_ns(), noted = t0; uint32_t kept = 0;
     char set[2048], set_now[2048]; int same = pt_set_same(set, sizeof set, set_now, sizeof set_now), retry = g_pt_n && !same;
-    const int older = retry && !strstr(set, pt_free) != !vka_free_parts;   // a store of another order: its game may be played until this pass is done, so its parts go last
+    // A game can still play with the old layout and lookup mode during preparation.
+    // Keep both sets of names until the new settings are published.
+    const int page_change = retry && !strstr(set, pt_pages) != !V.raw_pages;
+    const int older = page_change || (retry && !strstr(set, pt_free) != !vka_free_parts);
     // An empty store has no old ids, even if this process stops halfway through its first pass.
-    if (!g_pt_n && (!pt_set_save() || !pt_forms_done(1))) { free(all); return -3; }
+    if (!g_pt_n && (!pt_set_save() || !pt_forms_done(1))) { free(all); return vka_cache_result(-3); }
     if (retry) { pt_line(set); pt_line(set_now); VLOG("shader parts before play: the %u stored ones were made with other settings (%s; now %s): each is tried in the driver, those that no longer fit are made again", g_pt_n, set[0] ? set : "none", set_now[0] ? set_now : "none"); }
     const uint32_t had = g_pt_n;   // (stored before this pass)
     const uint64_t forms = g_pt_n ? pt_forms_done(0) : 1; int renew = !forms;
@@ -602,20 +676,20 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
         for (uint32_t i = 0; i < had; i++) if (!seen[i] && *pt_find(g_pt[i].id) == i + 1) { next = 2; break; }
     }
     if (planned && !plan.total && had) {   // no usable pairs or recipes: nothing here proves the old store obsolete
-        free(g_pt_stage); g_pt_stage = NULL; free(all); free(seen); pt_tried_close(0); pt_progress(0, 0, 0); return 0;
+        free(g_pt_stage); g_pt_stage = NULL; free(all); free(seen); pt_tried_close(0); pt_progress(0, 0, 0); return vka_cache_result(0);
     }
     if (planned && plan.listed && !older && g_pt_end > 2 * plan.used && !renew) {   // (no part of any pair known: the list or the library is wrong, not the store)
         g_pt_n = atomic_load(&g_pt_disk); free(plan.job); free(plan.names); plan.job = NULL; plan.names = NULL;
         opened = pt_compact(seen, 1);
-        if (opened <= 0) { free(all); free(seen); pt_tried_close(0); return opened < 0 ? 1 : -3; }
+        if (opened <= 0) { free(all); free(seen); pt_tried_close(0); return vka_cache_result(opened < 0 ? 1 : -3); }
         if (retry) tried = pt_tried_open(renew);
         free(seen); seen = calloc(g_pt_n + 1, 1); planned = seen && pt_jobs(&plan, all, n, retry, renew, seen);
     }
-    if (!planned || (!renew && forms != next && !pt_forms_done(next))) {
-        free(g_pt_stage); g_pt_stage = NULL; free(all); free(plan.job); free(plan.names); free(seen); pt_tried_close(0); return planned ? -3 : 1;
+    if (!planned || vka_cache_full || (!renew && forms != next && !pt_forms_done(next))) {
+        free(g_pt_stage); g_pt_stage = NULL; free(all); free(plan.job); free(plan.names); free(seen); pt_tried_close(0); return vka_cache_result(planned ? -3 : 1);
     }
     ptjob *p = plan.job; todo = plan.n; total = plan.total; left = plan.left;
-    uint32_t copies = renew ? pt_copies(&plan) : 0;
+    uint32_t copies = renew || page_change ? pt_copies(&plan) : 0;
     if (tried) VLOG("shader parts before play: %u of them were tried or made by a pass that was stopped, which this one goes on with", tried);
     uint64_t start = g_pt_end;
     const uint32_t *c = plan.count;
@@ -624,10 +698,10 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
     t0 = now_ns();
     if (left) pt_progress(total - left, total, 0);
     uint64_t held = 0, busy = 0, drv = 0, cpu = pt_cpu_ns();   // ns: the workers' time, and of it that of making parts, and of that the driver's
-    while (at < todo && !rc) {
+    while (at < todo && !rc && !vka_cache_full) {
         int slots = pt_slots(limit(arg), 1), nt = 0; pthread_t th[VKPG_CAP_MAX];
         if (!slots) { rc = 1; break; }
-        if (!pt_room()) { full = left; VLOG("shader parts before play: the store is full or the disk nearly so (%llu MiB, DM_VK_PARTS_MB): %u parts are left to be made in play", (unsigned long long)(g_pt_end >> 20), full); pt_progress(total, total, full); pt_short(!pt_full()); break; }
+        if (!pt_room()) { full = left; VLOG("shader parts before play: the store is full or the disk nearly so (%llu MiB, DM_VK_PARTS_MB): %u parts are left to be made in play", (unsigned long long)(g_pt_end >> 20), full); break; }
         if (slots != last) { VLOGQ(pso, "shader parts before play: up to %d workers with %u parts left", slots, left); last = slots; }
         pt_group g = {.p = p + at, .n = 1, .alone = pt_alone(p + at), .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .id = 1};
         for (int i = 0; i < VKPG_CAP_MAX; i++) g.at[i] = -1;
@@ -656,33 +730,44 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_parts(int (*limit)(
             if (left) pt_progress(total - left, total, 0);
         }
     }
-    if (!rc) for (uint32_t i = 0; i < plan.links; i++) {
+    if (!rc) for (uint32_t i = 0; i < plan.links && !vka_cache_full; i++) {
         const ptname *l = &plan.names[i];
         // Until the old names have been checked, their bytes may belong to another sample mode.
         if (full && (renew || retry) && l->owner <= plan.had) continue;
         if ((l->slot > plan.had || !g_pt[l->slot - 1].len || retry || renew) && !pt_alias(&g_pt[l->slot - 1], &g_pt[l->owner - 1])) { rc = -3; break; }
     }
     free(plan.names);
+    const int synced = pt_finish();
+    if (!synced) rc = -3;
+    rc = vka_cache_result(rc);
     if (held) VLOG("shader parts before play: of the workers' time %.0f %% in the driver, %.0f %% around it, %.0f %% waiting; %.0f of their %.0f s on a core (%d allowed)", 100.0 * drv / held, 100.0 * (busy - drv) / held, 100.0 * (held - busy) / held,
                    (pt_cpu_ns() - cpu) / 1e9, held / 1e9, pt_cores());
     double s = (now_ns() - t0) / 1e9;
     // Recipes alone can add parts but do not describe the whole library. Never reclaim from them alone.
     uint8_t *live = older && plan.listed && !rc ? malloc(g_pt_n + 1u) : NULL; uint64_t fresh = 0; struct statvfs v;   // (a store of another order: the parts of this one that are made)
-    if (live) for (uint32_t i = 0; i < g_pt_n; i++) if ((live[i] = g_pt[i].check && (i >= had || seen[i]))) fresh += g_pt[i].len;
+    int pending = 0;
+    if (live) for (uint32_t i = 0; i < g_pt_n; i++) {
+        if ((live[i] = g_pt[i].check && (i >= had || seen[i]))) fresh += g_pt[i].len;
+        // A copied fragment without an index record still needs the old name.
+        // At the size limit keep the playable store until each copy has been tried.
+        if (page_change && !g_pt[i].check && g_pt[i].len) pending = 1;
+    }
     // Full with both orders in the store: the other one's parts go when the rest then fits (about their size less what is made), and the next process goes on. Else the game keeps its order
-    const int trade = full && live && !fstatvfs(g_pt_fd, &v) && (uint64_t)v.f_bavail * v.f_frsize + fresh > (uint64_t)PT_FREE_MB << 20;
+    const int trade = full && live && !pending && !fstatvfs(g_pt_fd, &v) && (uint64_t)v.f_bavail * v.f_frsize + fresh > (uint64_t)PT_FREE_MB << 20;
     int saved = !rc && retry && (!full || trade);
     if (saved && !pt_set_save()) { rc = -3; saved = 0; }
-    // A full disk ends this run, not the check of old ids. Keep the checkpoint until all
-    // their replacements and the completion note are on disk.
+    // If a replacement did not reach disk, its ID could now match the old record.
+    // Keep the stored parts and recheck their IDs on resume after a failed sync.
     if (!rc && !full && renew && !pt_forms_done(next)) rc = -3;
-    pt_tried_close(!rc && !full);
-    if (!rc && !full) pt_progress(total, total, 0);
+    pt_tried_close(!synced || (!rc && !full));
+    if (!rc && !vka_cache_full && full) pt_short(!pt_full());
     if (retry || kept) VLOG("shader parts before play: %u stored parts still fit and stay", kept);
     uint64_t appended = g_pt_end - start;   // compaction can shrink the store below its initial size
-    if (saved && live) pt_compact(live, 1);
+    if (saved && live && !vka_cache_full) pt_compact(live, 0);
     free(live);
-    if (saved && trade) { VLOG("shader parts before play: the parts of the older order went to make room, %u are left for the next process", left); pt_progress(total - left, total, 0); rc = 1; }
+    if (saved && trade && !vka_cache_full) { VLOG("shader parts before play: the parts of the older order went to make room, %u are left for the next process", left); pt_progress(total - left, total, 0); rc = 1; }
+    if (!rc && !vka_cache_full) pt_progress(total, total, full);
+    rc = vka_cache_result(rc);
     VLOG("shader parts before play: %u parts made in %.1f s (%.1f ms each), %llu bytes on disk each, %u the driver refused, %u left, result %d", made, s, made ? s * 1000 / made : 0.0,
          (unsigned long long)(made ? appended / made : 0), none, left, rc);
     free(g_pt_stage); g_pt_stage = NULL;

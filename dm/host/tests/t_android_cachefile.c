@@ -9,11 +9,22 @@ static int discard_chunk(void *p, size_t n, int advice) {
     return madvise(p, n, advice);
 }
 #include <unistd.h>
+#include <stdio.h>
+#include <errno.h>
 static int synced;   // files put on storage before their rename
-static int count_sync(int fd) { synced++; return fsync(fd); }
+static int fail_flush, fail_sync, fail_close;
+static int fault(int err) { errno = err; return -1; }
+static int count_sync(int fd) { synced++; return fail_sync ? fault(fail_sync) : fsync(fd); }
+static int test_flush(FILE *f) { return fail_flush ? fault(fail_flush) : fflush(f); }
+static int test_close(FILE *f) { int rc = fclose(f); return fail_close ? fault(fail_close) : rc; }
 #define madvise discard_chunk
 #define fsync count_sync
+#define fflush test_flush
+#define fclose test_close
 #include "../../gfx/vk_android/vka_cachefile.h"
+_Atomic int vka_cache_full;
+#undef fclose
+#undef fflush
 #undef madvise
 #undef fsync
 #include "../../gfx/vk_android/vka_pso_saver.h"
@@ -129,6 +140,16 @@ int main(void) {
     for (size_t i = 0; i < n; i++) data[i] = (unsigned char)(i * 37 + i / 251);
     assert(vka_cache_replace(path, data, n) == 1);
     contents(path, data, n);
+    // Keep the previous checkpoint on a failed write. Only ENOSPC should pause the import.
+    int *faults[] = {&fail_flush, &fail_sync, &fail_close};
+    for (int i = 0; i < 3; i++) {
+        *faults[i] = EIO; errno = ENOSPC;
+        assert(!vka_cache_replace(path, "new", 3) && vka_cache_result(-3) == -3);
+        *faults[i] = ENOSPC;
+        assert(!vka_cache_replace(path, "new", 3) && vka_cache_result(-3) == -ENOSPC);
+        *faults[i] = vka_cache_full = 0;
+        contents(path, data, n);
+    }
     struct stat before, after; assert(!stat(path, &before));
     // A stale temporary file must remain untouched when there is nothing to publish.
     FILE *f = fopen(tmp, "wb"); assert(f); fputs("sentinel", f); fclose(f);

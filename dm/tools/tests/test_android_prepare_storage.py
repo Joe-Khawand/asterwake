@@ -664,6 +664,14 @@ class Check {
                 || !promote.messages.contains("paused-2")) bad.add("queued job " + Files.readString(Path.of(path)) + " " + promote.messages);
         assert PrepareQueue.read(queueFile(a)).equals(before);
         assert new File(root, "queue.tmp").delete();
+        // A tool can run out of space while the smaller job and queue records still fit.
+        Check full = new Check();
+        full.job.progress = 2;
+        full.job.state("paused", "storage", null);
+        full.save(full.job, true);
+        full.finished();
+        assert full.next == 0 && full.messages.contains("paused-2") && !full.scheduled;
+        assert PrepareQueue.read(queueFile(a)).equals(List.of("", path));
         Check ok = new Check();
         assert ok.activate() == 1 && ok.runs == 1;
         ok.job.progress = 3; ok.save(ok.job, true);

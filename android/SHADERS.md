@@ -259,6 +259,8 @@ Open: none of this has run on a phone; the decisions and words are tested on the
 
 ### GPU preparation for generated imports
 
+On an update the GPU worker can resume before the launcher finishes refreshing drivers. Before reading renderer settings, `ThorProfile.ensureForPrepare` checks the selected bundled driver's version under the same installer lock as the launcher. It refreshes only that build. A system or custom selection needs no bundled install. Storage errors during that refresh follow the importer's pause and resume path.
+
 After a generated import publishes its complete shader library, `GpuPrepareService` runs in a separate bound process. It uses the selected driver and the same per-build temporary directory as gameplay, holding an exclusive cache lease until its process exits. The pass creates unspecialized compute pipelines whose shader and layout are available from the library; graphics pipelines still require the actual draw state recorded during gameplay. Shader-module creation alone is not treated as persistent GPU preparation.
 
 Settings › Shader workers sets the upper limit for both translation and GPU preparation. The GPU pass checks CPU count, memory and process mapping headroom before each group of independent compiles. Android's low-memory signal limits the next group to one. The pass yields if it reaches the memory or mapping reserve. Matrix kernels marked HMMA and previously slow shaders run alone. Turnip and Qualcomm's proprietary driver keep a single compiler because of previous device losses and mapping exhaustion.

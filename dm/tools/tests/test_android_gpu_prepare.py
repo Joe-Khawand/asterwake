@@ -163,6 +163,7 @@ METHOD
         check(gpu.prepare(1).equals("again"), "wrong retry");
         check(gpu.prepare(0).equals("complete"), "lost completed pass");
         check(gpu.prepare(-3).equals("failed"), "lost checkpoint failure");
+        check(gpu.prepare(-28).equals("storage"), "lost full disk");
         Context c = new Context(); AtomicBoolean cancel = new AtomicBoolean();
         FutureTask<Result> f = start(c, cancel);
         await(c.binder.requested); c.binder.finish("complete"); await(c.binder.stop); await(c.unbound);
@@ -176,7 +177,7 @@ METHOD
         cancel.set(false); c.binder.die(); r = f.get(3, TimeUnit.SECONDS);
         check(r.cancelled, "forgot cancellation when policy cleared");
 
-        for (String mode : new String[]{"busy", "failed", "again"}) {
+        for (String mode : new String[]{"busy", "failed", "again", "storage"}) {
             c = new Context(); f = start(c, new AtomicBoolean());
             await(c.binder.requested); c.binder.finish(mode); await(c.unbound);
             c.binder.die(); r = f.get(3, TimeUnit.SECONDS);
@@ -185,6 +186,7 @@ METHOD
             check(!r.disconnected, "a reply was mistaken for a disconnect");
             boolean nativeFailure = mode.equals("failed") || mode.equals("storage");
             check(Job.error == (nativeFailure ? -28 : 0), "wrong checkpoint status for " + mode);
+            check(r.storageFull == mode.equals("storage"), "lost full disk for " + mode);
         }
         check(Job.disconnects == 0, "a planned restart or cancellation is not a compiler loss");
         c = new Context(); f = start(c, new AtomicBoolean());
@@ -220,6 +222,7 @@ def client_source(service):
     native = service[service.index('int rc = Native.prepareCompute('):service.index('result = "GPU import preparation returned')]
     prepare = r'''
     static class Prefs { static int shaderWorkerLimit(GpuPrepareService c, int cap) { return cap; } }
+    interface PackEngine { int NO_SPACE = -28; }
     static class Native {
         static int rc, limit;
         static int openLog(String file) { return rc; }
@@ -237,6 +240,7 @@ def client_source(service):
             check(code != 0, "rejected valid log");
         }
         check(data.getInt("nativeError") == code, "lost log open failure");
+        check(outcome.equals(code == PackEngine.NO_SPACE ? "storage" : "failed"), "wrong log open status");
     }
     String prepare(int code) {
         Native.rc = code; int requested = 3;
@@ -269,6 +273,7 @@ class GpuPrepareClient(unittest.TestCase):
         """All of them, or pipelines are made in another state than play's; and before the preparation's own lines, which must win."""
         service = SERVICE.read_text()
         rows = service.index('env.addAll(RendererEnv.forPass(this, title));')
+        self.assertLess(service.index('ThorProfile.ensureForPrepare(this, title);'), rows)
         for own in ('GpuDriver.env(this, title, env)', 'env.add("DM_VK_SHLIB="', 'env.add("DM_VK_PREWARM=0")', 'env.add("DM_VK_PREWARM_SEED=0")', 'env.add("DM_VK_PSO_ASYNC=0")', 'env.add("DM_VK_LAYER=0")'):
             self.assertLess(rows, service.index(own), own)
         # The game's start reads them through the same class, and reads none of them beside it
@@ -590,12 +595,13 @@ public class Handoff {
     }
     static class GpuPrepareService {
         static int built;
-        static class Result { boolean complete, cancelled, again, disconnected; String message="test result"; }
+        static class Result { boolean complete, cancelled, again, storageFull, disconnected; String message="test result"; }
         static String mode; static int calls; static boolean dropped;
         static Result run(Handoff h, Job j, BooleanSupplier interrupted) {
             check(dropped || !j.packOk); calls++; Result r=new Result();   // the pass has the room the work files took
             switch(mode) {
                 case "stop": h.stopReason="user"; r.cancelled=interrupted.getAsBoolean(); break;
+                case "storage": r.storageFull=true; break;
                 case "busy": mode="succeed"; r.cancelled=true; break;
                 case "play": mode="succeed"; Ondevice.game=true; r.cancelled=interrupted.getAsBoolean(); break;
                 case "progress":
@@ -629,7 +635,9 @@ public class Handoff {
         j.fresh=false; check(!service.ready(j)); j.fresh=true;
         j.generated=false; check(service.ready(j));
         j.shaders=false; check(!service.ready(j)); j.shaders=true; j.generated=true;
-        GpuPrepareService.mode="stop";
+        GpuPrepareService.mode="storage";
+        check(!service.finishGpu(j) && "storage".equals(service.stopReason) && j.state().equals("paused") && !j.completed && service.ready(j));
+        service.stopReason=null; j.stage="running"; GpuPrepareService.calls=0; GpuPrepareService.mode="stop";
         check(!service.finishGpu(j) && j.state().equals("paused") && !j.completed && service.ready(j));
         service.stopReason=null; j.stage="running"; GpuPrepareService.mode="partial";
         check(!service.finishGpu(j) && j.state().equals("failed") && !j.completed && service.ready(j));

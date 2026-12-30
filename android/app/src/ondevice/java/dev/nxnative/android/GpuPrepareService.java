@@ -55,7 +55,7 @@ public final class GpuPrepareService extends Service {
                 Native.load(title);
                 String key = Native.configure(pack);
                 File temp = GpuCacheLease.cacheDirectory(getExternalFilesDir(null), title, key);
-                if (!temp.isDirectory() && !temp.mkdirs()) throw new IOException("cannot create GPU cache folder");
+                Files.createDirectories(temp.toPath());
                 cacheLock = GpuCacheLease.tryCompiler(GpuCacheLease.scope(getNoBackupFilesDir(), title, key));
                 if (cacheLock == null) {
                     outcome = "busy";
@@ -67,10 +67,11 @@ public final class GpuPrepareService extends Service {
                 File log = new File(request.getString("log"));
                 int opened = Native.openLog(log.getPath());
                 if (opened < 0) data.putInt("nativeError", opened);
+                if (opened == PackEngine.NO_SPACE) outcome = "storage";
                 if (opened != 0) throw new IOException("cannot open GPU preparation log");
                 List<String> env = new ArrayList<>();
                 // The renderer's settings of the game first: a pipeline made in another state than play's is never found there. The lines below win over them
-                ThorProfile.ensureDriver(this, title);
+                ThorProfile.ensureForPrepare(this, title);
                 env.addAll(RendererEnv.forPass(this, title));
                 Native.note(GpuDriver.env(this, title, env));
                 env.add("DM_TEMP=" + temp);
@@ -86,9 +87,10 @@ public final class GpuPrepareService extends Service {
                 importing = true;
                 int rc = Native.prepareCompute(() -> Prefs.shaderWorkerLimit(this, requested));
                 if (rc < 0) data.putInt("nativeError", rc);
-                outcome = rc == 0 ? "complete" : rc == 1 ? "again" : "failed";
+                outcome = rc == 0 ? "complete" : rc == 1 ? "again" : rc == PackEngine.NO_SPACE ? "storage" : "failed";
                 result = "GPU import preparation returned " + rc + "; graphics pipelines require recorded draw state; log: " + log;
             } catch (Exception | LinkageError e) {
+                if (!capture && PrepareText.storageFull(e.getMessage())) outcome = "storage";
                 result = (capture ? "Shader capture unavailable: " : "GPU import preparation unavailable: ") + e.getMessage();
             }
             try {
@@ -257,7 +259,7 @@ public final class GpuPrepareService extends Service {
         final boolean disconnected;
         private final String outcome;
         private final int nativeError;
-        final boolean cancelled, complete, again;   // again: the process ended, or stopped at its memory limit: a new one goes on
+        final boolean cancelled, complete, again, storageFull;   // again: the process ended, or stopped at its memory limit: a new one goes on
         Result(String message, String outcome) { this(message, outcome, 0); }
         private Result(String message, String outcome, int nativeError) {
             this.message = message;
@@ -267,6 +269,7 @@ public final class GpuPrepareService extends Service {
             complete = "complete".equals(outcome);
             disconnected = "disconnected".equals(outcome);
             again = disconnected || "again".equals(outcome);
+            storageFull = "storage".equals(outcome);
         }
     }
 
@@ -281,7 +284,7 @@ public final class GpuPrepareService extends Service {
         if (result.disconnected) job.gpuDisconnected(started, System.currentTimeMillis());
         // On a full volume the step log itself can fail. Keep the native result in the next job checkpoint.
         if (result.nativeError < 0) job.gpuError(result.nativeError);
-        if (result.complete || result.cancelled) return result;
+        if (result.complete || result.cancelled || result.storageFull) return result;
         return new Result(result.message + "\nGPU preparation log: " + log, result.outcome, result.nativeError);
     }
 

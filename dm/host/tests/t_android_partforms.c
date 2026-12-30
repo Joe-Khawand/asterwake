@@ -10,7 +10,7 @@
 enum { VKA_NSTAGE = 8, TYPED_ASK, VK_POLYGON_MODE_FILL = 0, VKA_PAD_UNITS = 16, PT_STARTS = 32 };
 typedef struct { uint64_t id; } vka_layout;
 typedef struct { uint64_t key, chash, tex, buf; dmsh_vk_entry *e; int lib, twins; uint32_t u, s; int gs_fx, tf, gs_in, gs_min; } vka_shader;
-static struct { int dev, cache_ctl, ssbo_units, memu, clip_ctl, vin_raw, vin_dyn, tex_raw, sample_shading, dual_src;
+static struct { int dev, cache_ctl, ssbo_units, memu, clip_ctl, vin_raw, vin_dyn, tex_raw, sample_shading, dual_src, raw_pages, paired_fs;
                 struct { uint8_t pipelineCacheUUID[16]; struct { uint32_t framebufferColorSampleCounts, framebufferDepthSampleCounts; } limits; } props; } V;
 enum { FIRST = 100, MANY = 720, OVER = 4097 };
 static vka_shader shs[FIRST + OVER]; static dmsh_vk_entry ent[FIRST + OVER];
@@ -65,16 +65,18 @@ static int mock_pick(vka_shader *const *sh, const vka_layout *lay, const vka_gke
 #include <stdatomic.h>
 #include "gfx/vk_android/vka_partshdr.h"
 #include "gfx/vk_android/vka_cachefile.h"
+_Atomic int vka_cache_full;
 enum { VKPB_MAX = 256, VKPG_CAP_MAX = 8, TYPED_PASS, TYPED_PLAY, VK_SUCCESS = 0,
        VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, PART_CACHED, PART_STORE, A_COMBINED };
 enum { LATE_TIME, LATE_ABSENT, LATE_OTHER, LATE_PROBE, LATE_N };
 typedef uint64_t VkShaderModule, VkPipeline, *VkPipelineCache;
 typedef struct { int sType; size_t initialDataSize; const void *pInitialData; } VkPipelineCacheCreateInfo;
-typedef struct { vka_shader *sh[VKA_NSTAGE]; vka_layout pre_lay, fs_lay; uint8_t picked[2]; struct { uint64_t module; } ss[5]; unsigned ns; } pstate;
+typedef struct { vka_shader *sh[VKA_NSTAGE]; vka_layout pre_lay, fs_lay; uint8_t picked[2]; struct { uint64_t module; } ss[5]; unsigned ns, fs; } pstate;
 typedef struct { uint64_t mod_id[4]; uint32_t stage[4], pin[4]; uint8_t gl[4]; uint64_t layout, rp; uint8_t patch_cp, clip; } prekey;
 typedef struct { uint64_t word[2]; struct { prekey pre; } key; } gpl_parts;
 static int t_part_alone, t_part_try, vka_importing, vka_vs_base, g_pre_adapt, g_unf_blocked, reads, builds, refuse;
 static _Atomic int g_late[LATE_N];
+static int page_revision;
 static VkPipelineCache t_part_pc[2]; static uint32_t t_part_raw[2];
 static const char g_pc_path[] = "cache";
 static void quiet(const char *fmt, ...) { (void)fmt; }
@@ -120,13 +122,16 @@ static void pass_progress(const char *part, uint32_t done, uint32_t all, uint32_
     int n = snprintf(s, sizeof s, "1 %016x %u %u %u\n", all, done, all, skip);
     CHECK(vka_cache_replace("cursor.parts", s, n));
 }
-static int pstate_fill(pstate *p, vka_shader *const *sh, const vka_layout *lay, const vka_gkey *k) {
+static int module_reads[2];
+static int pstate_fill_parts(pstate *p, vka_shader *const *sh, const vka_layout *lay, const vka_gkey *k, unsigned parts) {
     probes++; p->pre_lay = part_layout_of(sh, lay, 0); p->fs_lay = *lay;
     memcpy(p->sh, sh, sizeof p->sh); p->ns = 0;
-    if (sh[4] && (k->topo != VK_PRIMITIVE_TOPOLOGY_PATCH_LIST || !k->patch_cp)) return 0;
+    p->fs = sh[1] && (parts & 2);
+    if ((parts & 1) && sh[4] && (k->topo != VK_PRIMITIVE_TOPOLOGY_PATCH_LIST || !k->patch_cp)) return 0;
     const int order[] = {0, 3, 4, 2, 1};
     for (int j = 0; j < 5; j++) {
         int i = order[j];
+        if (!(parts & (i == 1 ? 2u : 1u))) continue;
         if (i == 3 && sh[4] && !sh[3]) p->ss[p->ns++].module = 8000 + k->patch_cp;   // generated control shader
         if (!sh[i]) continue;
         if (i > 1) {
@@ -136,22 +141,28 @@ static int pstate_fill(pstate *p, vka_shader *const *sh, const vka_layout *lay, 
             p->ss[p->ns++].module = m; continue;
         }
         uint64_t code;
+        module_reads[i]++;
         mock_pick(sh, lay, k, i, &p->picked[i], &code);
         p->ss[p->ns++].module = code ? code : sh[i]->key;
     }
     return 1;
 }
+static int pstate_fill(pstate *p, vka_shader *const *sh, const vka_layout *lay, const vka_gkey *k) {
+    return pstate_fill_parts(p, sh, lay, k, 3);
+}
 static void gpl_keys(pstate *p, const vka_gkey *k, gpl_parts *g) {
     *g = (gpl_parts){0};
     prekey *pre = &g->key.pre;
-    unsigned n = p->ns - !!p->sh[1];
+    unsigned n = p->ns - p->fs;
     for (unsigned i = 0; i < n; i++) pre->mod_id[i] = p->ss[i].module;
     vka_shader *last = p->sh[2] ? p->sh[2] : p->sh[4] ? p->sh[4] : p->sh[0];
-    pre->gl[n - 1] = k->gl_depth && !V.clip_ctl && (last->e->flags & DMSH_VK_F_GL_DEPTH);
+    if (n) pre->gl[n - 1] = k->gl_depth && !V.clip_ctl && (last->e->flags & DMSH_VK_F_GL_DEPTH);
     pre->patch_cp = k->patch_cp;
     g->word[0] = n == 1 ? p->ss[0].module ^ ((uint64_t)k->gl_depth << 48) : vka_pw_fnv(pre, sizeof *pre, p->pre_lay.id);
     pre->layout = probes;   // a different driver handle when the store is opened again
-    if (p->sh[1]) g->word[1] = p->ss[p->ns - 1].module ^ ((uint64_t)k->alpha_func << 48) ^ ((uint64_t)(k->a2c & 2) << 56);
+    if (p->fs) g->word[1] = p->ss[p->ns - 1].module ^ ((uint64_t)k->alpha_func << 48) ^ ((uint64_t)(k->a2c & 2) << 56);
+    if (V.raw_pages && p->sh[1] == shs + 3) g->word[1] ^= UINT64_C(1) << (40 + page_revision);   // only this fragment uses the new lookup
+    if (V.paired_fs && p->sh[0] && p->sh[1] && !p->sh[2] && !p->sh[3] && !p->sh[4]) g->word[1] ^= UINT64_C(1) << 43;
 }
 // Stand in for the worker and the successful library publication in the driver path.
 static int started;
@@ -198,6 +209,16 @@ static int move_file(const char *from, const char *to) {
     return rename(from, to);
 }
 static int no_state, no_index, fail_grow;
+static int space_error, sync_error;
+static int store_sync(int fd) {
+    if (sync_error) { errno = sync_error; return -1; }
+    return fsync(fd);
+}
+static ssize_t store_write(int fd, const void *p, size_t n, off_t at) {
+    if (space_error && at == 0 && n == sizeof(vkpt_hdr)) return pwrite(fd, p, n / 2, at);
+    if (space_error) { errno = space_error; return -1; }
+    return pwrite(fd, p, n, at);
+}
 static void *resize(void *p, size_t n) {
     if (fail_grow && !--fail_grow) return NULL;
     return realloc(p, n);
@@ -210,7 +231,11 @@ static void *allocate(size_t n, size_t size) {
 #define calloc allocate
 #define realloc resize
 #define rename move_file
+#define pwrite store_write
+#define fsync store_sync
 #include "gfx/vk_android/vka_parts.inc"
+#undef fsync
+#undef pwrite
 #undef rename
 #undef realloc
 #undef calloc
@@ -260,6 +285,20 @@ static int has(int v, int fs, vka_gkey k) {
     vka_shader *sh[VKA_NSTAGE] = {&shs[v], &shs[fs]}; vka_layout lay = {v * 16}; uint8_t picked;
     CHECK(mock_pick(sh, &lay, &k, !!fs, &picked, NULL));
     return !!*pt_find(pt_id(sh, fs ? lay.id : 1, &k, !!fs, picked));
+}
+static void borrowed_stages(void) {
+    reset();
+    vka_shader *sh[VKA_NSTAGE] = {shs + 1, shs + 3};
+    vka_layout lay; CHECK(vka_layout_of(sh, 0, &lay));
+    vka_gkey k = {.vp_swz = 1, .fs_variant = DMSH_VK_MOD_UINT, .samples = 4};
+    pstate draw = {0}; CHECK(pstate_fill(&draw, sh, &lay, &k) && draw.ns == 2);
+    for (int fs = 0; fs < 2; fs++) {
+        uint8_t picked; uint64_t code;
+        module_reads[0] = module_reads[1] = 0;
+        CHECK(pt_pick(sh, &lay, &k, fs, &picked, &code) == 1);
+        CHECK(module_reads[fs] == 1 && !module_reads[!fs]);
+        CHECK(picked == draw.picked[fs] && code == draw.ss[fs].module);
+    }
 }
 static void cases(void) {
     CHECK(sizeof(ptpair) == 24 && sizeof(ptjob) == 64);   // the large ordinary lists and their queue must not grow
@@ -429,6 +468,90 @@ static void draw_program(int gs, int tess, vka_gkey k) { draw_stages(gs, tess, 3
 static void original_pairs(vka_gkey plain) {
     const int keys[] = {1, 3, 2, 4, 4}, layouts[] = {1, 16, 1, 32, 16};
     for (int i = 0; i < 5; i++) CHECK(g_pt[i].id == vkpt_id(keys[i], 100 + keys[i], layouts[i], &plain, keys[i] > 2, 0, 0, 0));
+}
+static int play_pages(void) {
+    int before = vka_importing; vka_importing = 0;
+    int pages = vka_parts_options().raw_pages;
+    vka_importing = before;
+    return pages;
+}
+static void page_lookups(void) {
+    reset(); vka_free_parts = 1;
+    memset(shs + 6, 0, sizeof shs - 6 * sizeof *shs);
+    FILE *f = fopen("source-programs.tsv", "w"); CHECK(f && fputs("1 3 1\n2 4 1\n", f) >= 0 && !fclose(f));
+    CHECK(!prepare(5) && builds == 5 && !play_pages());
+    CHECK(!vka_parts_options().paired_fs);   // an older store keeps its unrestricted fragment keys
+    vka_gkey plain = {.gl_depth = 1, .samples = 1, .topo = 3};
+    // An existing store at its limit must not give up a playable fragment
+    // to make room for its own upgrade. Use a sparse gap and a 1 MiB cap.
+    g_pt_end = 1u << 20;
+    uint64_t word = 3;
+    CHECK(pt_store(stored(1, 3, plain), &word, 1) == 1);
+    V.raw_pages = vka_parts_options().raw_pages;
+    CHECK(V.raw_pages && prepare(0) == 1 && !play_pages());
+    CHECK(!setenv("DM_VK_PARTS_MB", "1", 1));
+    CHECK(!prepare(5) && !builds && !reads && !play_pages());
+    CHECK(!unsetenv("DM_VK_PARTS_MB"));
+    short_disk = 1;
+    CHECK(!prepare(5) && !builds && !reads && !play_pages());
+    short_disk = 0;
+    heavy = 3;
+    CHECK(prepare(1) == 1 && !play_pages());
+    int made = builds, loaded = reads;
+    V.raw_pages = play_pages();
+    draw(plain);
+    V.raw_pages = 1; heavy = 0;
+    CHECK(!prepare(5) && builds + made == 1 && reads + loaded == 5 && play_pages());
+    draw(plain);
+    CHECK(!prepare(0) && !reads && !builds && g_pt_n == 5);
+    // Change the code once more, this time within the same lookup mode and ID.
+    page_revision = 1;
+    char before[2048]; size_t len = pt_set_now(before, sizeof before - 1);
+    before[len++] = '!';
+    CHECK(vka_cache_replace("cache.parts.set", before, len));
+    CHECK(!prepare(5) && builds == 1 && reads == 5 && g_pt_n == 6);
+    // A stop can leave the checkpoint on disk but cut off the replacement's index
+    // record. Only the four unchanged records are still known to fit.
+    CHECK(vka_cache_replace("cache.parts.set", before, len));
+    CHECK(!pt_tried_open(0));
+    for (uint32_t i = 0; i < g_pt_n; i++) if (*pt_find(g_pt[i].id) == i + 1) pt_tried(&g_pt[i]);
+    pt_tried_close(0);
+    CHECK(!ftruncate(g_pt_ix, sizeof(vkpt_hdr) + 5 * sizeof(ptrec)));
+    CHECK(!prepare(5) && builds == 1 && reads == 1 && play_pages());
+    CHECK(!prepare(0) && !reads && !builds && g_pt_n == 6);
+    page_revision = 0;
+    pt_close();
+    CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set"));
+    CHECK(!unlink("source-programs.tsv") && !unlink("cursor.parts") && !unlink("cursor.parts.forms"));
+}
+static void paired_fragment(void) {
+    reset(); vka_free_parts = 0;
+    vka_gkey k = {.gl_depth = 1, .samples = 1, .topo = 3};
+    vka_shader *sh[VKA_NSTAGE] = {shs + 2, shs + 3};
+    uint64_t full = pt_id(sh, 32, &k, 1, 0), vertex = pt_id(sh, 1, &k, 0, 0);
+    vka_importing = 1;
+    V.paired_fs = vka_parts_options().paired_fs;
+    uint64_t pair = pt_id(sh, 32, &k, 1, 0);
+    CHECK(pair != full && vertex == pt_id(sh, 1, &k, 0, 0));
+    for (int i = 2; i < VKA_NSTAGE; i++) {
+        sh[i] = shs + 6;
+        CHECK(full == pt_id(sh, 32, &k, 1, 0));
+        sh[i] = NULL;
+    }
+    // Both partners need this fragment, at the same layout. Reopen the store
+    // and link each one with its own driver key, with no recompilation.
+    FILE *f = fopen("source-programs.tsv", "w"); CHECK(f && fputs("1 3 1\n2 3 1\n", f) >= 0 && !fclose(f));
+    f = fopen("stage-programs.tsv", "w"); CHECK(f && fputs("1\t6\t0\t0\t3\t1\n", f) >= 0 && !fclose(f));
+    CHECK(!prepare(5) && *pt_find(pair) && *pt_find(full));
+    CHECK(vka_parts_options().paired_fs);
+    CHECK(!prepare(0) && !builds && !reads);
+    vka_importing = 0;
+    CHECK(vka_parts_options().paired_fs);
+    vka_importing = 1;
+    draw(k); draw_program(6, 0, k);
+    pt_close();
+    CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set"));
+    CHECK(!unlink("source-programs.tsv") && !unlink("stage-programs.tsv") && !unlink("cursor.parts") && !unlink("cursor.parts.forms"));
 }
 static void stages(void) {
     reset(); vka_free_parts = 1;
@@ -731,11 +854,18 @@ static void files(void) {
     char dir[1024]; snprintf(dir, sizeof dir, "%s/forms.XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : ".");
     int cwd = open(".", O_RDONLY); CHECK(cwd >= 0 && mkdtemp(dir) && !chdir(dir));
     setenv("DM_VK_PARTS", "1", 1); setenv("DM_VK_IMPORT_PROGRESS", "cursor", 1);
+    // The header write accepts a prefix, then runs out of space. Never sign off on an empty store.
+    reset(); vka_free_parts = 1;
+    int tries = 5; space_error = ENOSPC;
+    CHECK(nxhost_vk_prepare_parts(passes, &tries) == -ENOSPC && access("cursor.parts", F_OK));
+    space_error = vka_cache_full = 0;   // a fresh compiler after the user made room
     // Two vertex-only jobs borrow pixel 3. Four pixel-only jobs borrow vertex 1 or 2.
     // Isolate only the jobs that actually submit the slow vertex or interrupted pixel.
     for (heavy = 1; heavy <= 3; heavy += 2) {
         reset(); vka_free_parts = 1;
+        module_reads[0] = module_reads[1] = 0;
         CHECK(!prepare(8) && builds == 6 && !reads);
+        CHECK(module_reads[0] == 2 && module_reads[1] == 4);   // borrowed stages supply layout, no module
         CHECK(isolated == (heavy == 1 ? 1 : 2));
         CHECK(!prepare(0) && !builds && !reads);
         pt_close();
@@ -750,7 +880,11 @@ static void files(void) {
     no_state = 0;
     heavy = 1;
     CHECK(prepare(1) == 1 && builds == 2 && isolated == 2);   // both stages in a real pair
-    CHECK(!prepare(1) && builds == 2 && !isolated && !reads); progress(4, 4, 0);
+    // The last two parts were accepted but the error surfaced only on sync. Keep the record open.
+    sync_error = ENOSPC;
+    CHECK(prepare(1) == -ENOSPC && builds == 2 && !isolated && !reads); progress(2, 4, 0);
+    sync_error = vka_cache_full = 0;
+    CHECK(!prepare(0) && !builds && !reads); progress(4, 4, 0);
     heavy = 0;
     // A temporary failure to read the index says nothing about its contents.
     no_index = 1; pt_open_play(); progress(4, 4, 0);
@@ -788,6 +922,13 @@ static void files(void) {
     CHECK(!access("cursor.parts.short", F_OK) && !access("cache.parts.tried", F_OK) && access("cursor.parts.forms", F_OK));
     CHECK(!has(1, 3, (vka_gkey){.fs_variant = 3}));   // never alias the old, still ambiguous offset
     short_disk = 0;
+    // The replacement was accepted, but its index record did not reach disk. Its ID
+    // alone must never let the old sample mode pass the check on resume.
+    off_t previous = lseek(g_pt_ix, 0, SEEK_END); CHECK(previous > 0);
+    sync_error = ENOSPC;
+    CHECK(prepare(5) == -ENOSPC && builds == 1 && access("cursor.parts.forms", F_OK));
+    sync_error = vka_cache_full = 0;
+    CHECK(!ftruncate(g_pt_ix, previous));
     CHECK(!prepare(5) && builds == 1 && reads == 2); progress(5, 5, 0);
     CHECK(access("cursor.parts.short", F_OK) && access("cache.parts.tried", F_OK) && !access("cursor.parts.forms", F_OK));
     CHECK(stored(1, 3, forced)->off == off && stored(1, 3, plain)->off != off);
@@ -802,7 +943,7 @@ static void files(void) {
     reset(); typed = 1; CHECK(!prepare(5) && builds == 4);
     old = stored(1, 3, plain); CHECK(pt_store(old, &word, 1) == 1);
     off = old->off; size = g_pt_end;
-    CHECK(!pt_tried_open(0)); pt_tried(old->id); pt_tried_close(0);
+    CHECK(!pt_tried_open(0)); pt_tried(old); pt_tried_close(0);
     add(1, 3, forced); CHECK(!unlink("cursor.parts.forms"));
     CHECK(vka_cache_replace("cache.parts.set", "changed\n", 8));
     CHECK(prepare(1) == 1 && !builds && reads == 1);
@@ -863,11 +1004,11 @@ static void files(void) {
     pt_close();
     CHECK(!unlink("cache.parts") && !unlink("cache.parts.idx") && !unlink("cache.parts.set"));
     CHECK(!unlink("cursor.parts") && !unlink("cursor.parts.forms"));
-    stages(); stage_forms(); replaced(); bounded(); overflow(); shorter_pairs();
+    page_lookups(); paired_fragment(); stages(); stage_forms(); replaced(); bounded(); overflow(); shorter_pairs();
     CHECK(!fchdir(cwd) && !close(cwd) && !rmdir(dir));
 }
 int main(void) {
-    cases(); inputs(); files(); free(g_pt); free(g_pt_slot); free(g_pw_load);
+    borrowed_stages(); cases(); inputs(); files(); free(g_pt); free(g_pt_slot); free(g_pw_load);
     puts("android part forms: ok");
     return 0;
 }

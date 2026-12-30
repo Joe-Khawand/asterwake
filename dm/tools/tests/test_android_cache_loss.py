@@ -20,6 +20,7 @@ static int snapshot_sync(int fd) {
 }
 #define fsync snapshot_sync
 #include "vka_cachefile.h"
+_Atomic int vka_cache_full;
 #undef fsync
 #include <assert.h>
 #include <stdatomic.h>
@@ -172,6 +173,7 @@ class CacheLoss(unittest.TestCase):
 #include <stdatomic.h>
 #include <vulkan/vulkan_core.h>
 #include "vka_cachefile.h"
+_Atomic int vka_cache_full;
 #include "vka_pckeep.h"
 #include "vka_pso_saver.h"
 #define VKA_ENV(key, value) (value)

@@ -617,11 +617,30 @@ class PromoteLocals(unittest.TestCase):
         return spv.Module(struct.pack('<5I', spv.MAGIC, 0x10500, 0, 40, 0) + b''.join(struct.pack('<%dI' % len(x), *x) for x in ins))
 
     def test_which_locals_go(self):
-        m = self.module(); spv.promote_locals(m)
+        from unittest.mock import patch
+        m = self.module()
+        with patch.object(spv, '_dominance', side_effect=AssertionError('all loads are local to their store block')):
+            spv.promote_locals(m)
         self.assertEqual(sorted(m.vars), [22, 23])
         self.assertEqual([x[3:] for x in m.ins if x[0] & 0xffff == 129], [[5, 32]])   # the constant, through both locals
         self.assertEqual([x[1] for x in m.ins if x[0] & 0xffff == 5], [22])   # the name of a local that went goes too
         before = m.data(); spv.promote_locals(m); self.assertEqual(m.data(), before)
+
+    def test_store_must_dominate_a_load_in_another_block(self):
+        for bypass in (False, True):
+            with self.subTest(bypass=bypass):
+                m = self.module()
+                op = lambda code, *w: [(1 + len(w)) << 16 | code, *w]
+                at = m.first_function()
+                m.ins[at:at] = [op(20, 9), op(41, 9, 10)]   # bool, true
+                at = m.ins.index(op(spv.OP_STORE, 20, 5))
+                # Put only a's store in block 11. With a second path to 12, the load in 12 must stay.
+                edge = [op(247, 12, 0), op(spv.OP_BRANCH_CONDITIONAL, 10, 11, 12)] if bypass else [op(spv.OP_BRANCH, 11)]
+                m.ins[at:at + 1] = [*edge, op(spv.OP_LABEL, 11), m.ins[at], op(spv.OP_BRANCH, 12), op(spv.OP_LABEL, 12)]
+                m.index()
+                spv.promote_locals(m)
+                self.assertEqual(sorted(m.vars), [20, 22, 23] if bypass else [22, 23])
+                self.assertEqual([x[3:] for x in m.ins if x[0] & 0xffff == 129], [[30 if bypass else 5, 32]])
 
     def test_copy_is_its_own(self):
         m = self.module(); before = m.data(); c = m.copy()

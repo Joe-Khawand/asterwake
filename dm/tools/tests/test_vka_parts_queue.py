@@ -11,6 +11,7 @@ HARNESS = r'''
 #include <string.h>
 #include <unistd.h>
 enum { VKPB_MAX = 256, VKPG_CAP_MAX = 8 };
+static _Atomic int vka_cache_full;
 %s
 typedef struct { uint64_t vs, fs; } ptpair;
 typedef struct { ptpair p; uint32_t bytes; } ptjob;
@@ -73,6 +74,7 @@ class PartsQueue(unittest.TestCase):
 #include <stdlib.h>
 #include <string.h>
 #include "vka_cachefile.h"
+_Atomic int vka_cache_full;
 enum { TYPED_ASK, TYPED_PASS, TYPED_PLAY };
 static int store, same, room = 1; static uint32_t g_pt_n; static int at, of, out;
 static int pt_room(void) { return room; }
@@ -154,7 +156,8 @@ int main(void) {
             subprocess.run([str(x)], check=True, cwd=d)
         run = src.split('int nxhost_vk_prepare_parts(', 1)[1]
         self.assertLess(run.index('pt_short(0);'), run.index('if (!pt_room()) {'))
-        self.assertIn('pt_progress(total, total, full); pt_short(!pt_full()); break; }', run)
+        self.assertLess(run.index('pt_finish()'), run.index('pt_short(!pt_full())'))
+        self.assertLess(run.index('pt_short(!pt_full())'), run.index('pt_progress(total, total, full)'))
 
 
 if __name__ == '__main__':

@@ -19,7 +19,7 @@ from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 TOOLS = REPO / 'dm/gfx/tools'
-NAMES = ('split_files', 'report_failures', 'load_mismatch', 'ResultCut', 'Stored', 'stored_bytes', 'StoredRefl', 'refl_of', 'result_path', 'result_file', 'result_head', 'write_result', 'read_result', 'sync_results', '_tmp_owner_gone')
+NAMES = ('split_files', 'report_failures', 'load_mismatch', 'ResultCut', 'Stored', 'stored_bytes', 'StoredRefl', 'refl_of', 'result_path', 'result_file', 'result_head', 'pack_module', 'write_result', 'read_result', 'sync_results', '_tmp_owner_gone')
 
 
 def vk_functions(res):
@@ -91,6 +91,25 @@ class Results(unittest.TestCase):
         self.assertEqual(self.ns['read_result']('00000000000000aa', in_memory=True)[3][0], {'stage': 'ps'})
         self.assertEqual([self.ns['stored_bytes'](m[2]) for m in mods], [b'\x03\x02\x23\x07' * 8, b'\x03\x02\x23\x07' * 3])
         self.assertEqual([n for n in os.listdir(self.res)], ['00000000000000aa.r'])   # no temporary file left
+
+    def test_resume_after_compression_level_change(self):
+        try: from compression import zstd
+        except ImportError:
+            try: from backports import zstd
+            except ImportError: self.skipTest('no zstd in this Python')
+        self.ns['zstd'] = zstd
+        data = b'\x03\x02\x23\x07' * 1024
+        keys = ('00000000000000aa', '00000000000000bb')
+        with mock.patch.dict(os.environ, DMSH_VK_RAW='0', DMSH_VK_LOOSE='1'):
+            for key, level in zip(keys, (9, 3)):
+                self.ns['ZSTD_LEVEL'] = level
+                self.ns['STAGE_OF'][key] = 'ps'
+                packed, codec = self.ns['pack_module'](data)
+                self.assertEqual(codec, self.ns['VK']['CODEC_ZSTD'])
+                self.ns['write_result'](key, 'ok', '', ({'stage': 'ps'}, [(0, len(data), packed, codec, None)]), set())
+            for key in keys:
+                self.assertEqual(self.ns['result_file'](str(self.res / f'{key}.r'))[0]['key'], key)
+                self.assertEqual(self.ns['read_result'](key)[3][1][0][4], data)
 
     def test_cut_modules(self):   # #82: the head whole, the modules not: not a result, so the shader is translated again
         p = self.write('00000000000000bb')

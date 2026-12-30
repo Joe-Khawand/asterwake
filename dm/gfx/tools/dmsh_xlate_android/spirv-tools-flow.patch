@@ -1,0 +1,326 @@
+--- a/source/binary.cpp
++++ b/source/binary.cpp
+@@ -240,6 +240,32 @@
+     //  - a result ID that is a type definition maps to itself.
+     //  - a result ID without a type maps to 0.  (E.g. for OpLabel)
+     std::unordered_map<uint32_t, uint32_t> id_to_type_id;
++    struct SavedType {
++      uint32_t type_id = 0;
++      bool defined = false;
++    };
++    std::vector<SavedType> direct_types;
++    size_t dense_limit = 0;
++
++    bool DefineType(uint32_t id, uint32_t type_id) {
++      if (direct_types.empty())
++        direct_types.resize(std::min(num_words, dense_limit));
++      if (id >= direct_types.size())
++        return id_to_type_id.emplace(id, type_id).second;
++      SavedType& slot = direct_types[id];
++      if (slot.defined) return false;
++      slot.type_id = type_id;
++      slot.defined = true;
++      return true;
++    }
++
++    // OpSwitch diagnoses missing and typeless selectors identically.
++    uint32_t TypeOrZero(uint32_t id) const {
++      if (id < direct_types.size()) return direct_types[id].type_id;
++      const auto it = id_to_type_id.find(id);
++      return it == id_to_type_id.end() ? 0 : it->second;
++    }
++
+     // Maps a type ID to its number type description.
+     std::unordered_map<uint32_t, NumberType> type_id_to_number_type_info;
+     // Maps an ExtInstImport id to the extended instruction type.
+@@ -288,6 +314,7 @@
+     return diagnostic(SPV_ERROR_INTERNAL)
+            << "Internal error: unhandled header parse failure";
+   }
++  _.dense_limit = std::min<size_t>(header.bound, 262144);
+   if (parsed_header_fn_) {
+     if (auto error = parsed_header_fn_(user_data_, _.endian, header.magic,
+                                        header.version, header.generator,
+@@ -513,15 +540,11 @@
+       inst->result_id = word;
+       // Save the result ID to type ID mapping.
+       // In the grammar, type ID always appears before result ID.
+-      if (_.id_to_type_id.find(inst->result_id) != _.id_to_type_id.end())
++      if (!_.DefineType(inst->result_id, spvOpcodeGeneratesType(opcode)
++                                             ? inst->result_id
++                                             : inst->type_id))
+         return diagnostic(SPV_ERROR_INVALID_ID)
+                << "Id " << inst->result_id << " is defined more than once";
+-      // Record it.
+-      // A regular value maps to its type.  Some instructions (e.g. OpLabel)
+-      // have no type Id, and will map to 0.  The result Id for a
+-      // type-generating instruction (e.g. OpTypeInt) maps to itself.
+-      _.id_to_type_id[inst->result_id] =
+-          spvOpcodeGeneratesType(opcode) ? inst->result_id : inst->type_id;
+       break;
+
+     case SPV_OPERAND_TYPE_ID:
+@@ -628,13 +651,11 @@
+         // The literal operands have the same type as the value
+         // referenced by the selector Id.
+         const uint32_t selector_id = peekAt(inst_offset + 1);
+-        const auto type_id_iter = _.id_to_type_id.find(selector_id);
+-        if (type_id_iter == _.id_to_type_id.end() ||
+-            type_id_iter->second == 0) {
++        const uint32_t type_id = _.TypeOrZero(selector_id);
++        if (type_id == 0) {
+           return diagnostic() << "Invalid OpSwitch: selector id " << selector_id
+                               << " has no type";
+         }
+-        uint32_t type_id = type_id_iter->second;
+
+         if (selector_id == type_id) {
+           // Recall that by convention, a result ID that is a type definition
+--- a/source/val/validation_state.h
++++ b/source/val/validation_state.h
+@@ -464,6 +464,11 @@
+   /// Registers the instruction. This will add the instruction to the list of
+   /// definitions and register sampled image consumers.
+   void RegisterInstruction(Instruction* inst);
++  void EnableDirectDefinitions() { use_direct_ = true; }
++  void ReserveDirectDefinitions(uint32_t bound) {
++    if (use_direct_)
++      direct_definitions_.resize(std::min<size_t>(num_words_, std::min(bound, 262144u)));
++  }
+
+   /// Registers the debug instruction information.
+   void RegisterDebugInstruction(const Instruction* inst);
+@@ -1098,6 +1103,8 @@
+
+   /// Instructions that can be referenced by Ids
+   std::unordered_map<uint32_t, Instruction*> all_definitions_;
++  bool use_direct_ = false;
++  std::vector<Instruction*> direct_definitions_;
+
+   /// IDs that are entry points, ie, arguments to OpEntryPoint.
+   std::vector<uint32_t> entry_points_;
+--- a/source/val/validation_state.cpp
++++ b/source/val/validation_state.cpp
+@@ -317,16 +317,19 @@
+ }
+
+ bool ValidationState_t::IsDefinedId(uint32_t id) const {
++  if (id < direct_definitions_.size()) return direct_definitions_[id] != nullptr;
+   return all_definitions_.find(id) != std::end(all_definitions_);
+ }
+
+ const Instruction* ValidationState_t::FindDef(uint32_t id) const {
++  if (id < direct_definitions_.size()) return direct_definitions_[id];
+   auto it = all_definitions_.find(id);
+   if (it == all_definitions_.end()) return nullptr;
+   return it->second;
+ }
+
+ Instruction* ValidationState_t::FindDef(uint32_t id) {
++  if (id < direct_definitions_.size()) return direct_definitions_[id];
+   auto it = all_definitions_.find(id);
+   if (it == all_definitions_.end()) return nullptr;
+   return it->second;
+@@ -629,7 +632,16 @@
+ }
+
+ void ValidationState_t::RegisterInstruction(Instruction* inst) {
+-  if (inst->id()) all_definitions_.insert(std::make_pair(inst->id(), inst));
++  if (inst->id()) {
++    const auto id = inst->id();
++    if (id < direct_definitions_.size() && !direct_definitions_[id])
++      direct_definitions_[id] = inst;
++    // Only CheckVulkanMemoryModelDeprecatedDecorations iterates the map.
++    // Keep it complete until a fixed GLSL450 memory model rules that out.
++    if (id >= direct_definitions_.size() || !has_memory_model_specified() ||
++        memory_model_ != spv::MemoryModel::GLSL450)
++      all_definitions_.insert(std::make_pair(id, inst));
++  }
+
+   // Some validation checks are easier by getting all the consumers
+   for (size_t i = 0; i < inst->operands().size(); ++i) {
+--- a/source/val/validate.cpp
++++ b/source/val/validate.cpp
+@@ -203,6 +203,8 @@
+            << "Invalid SPIR-V.  The id bound is larger than the max id bound "
+            << vstate->options()->universal_limits_.max_id_bound << ".";
+   }
++
++  vstate->ReserveDirectDefinitions(header.bound);
+
+   // Look for OpExtension instructions and register extensions.
+   // This parse should not produce any error messages. Hijack the context and
+@@ -514,6 +516,7 @@
+                                           binary->code, binary->wordCount,
+                                           kDefaultMaxNumOfWarnings);
+
++  vstate.EnableDirectDefinitions();
+   return spvtools::val::ValidateBinaryUsingContextAndValidationState(
+       hijack_context, binary->code, binary->wordCount, pDiagnostic, &vstate);
+ }
+--- a/source/table2.cpp
++++ b/source/table2.cpp
+@@ -166,6 +166,21 @@
+ }
+
+ spv_result_t LookupOpcode(spv::Op opcode, const InstructionDesc** desc) {
++  static const auto core = [] {
++    std::array<const InstructionDesc*, 512> table{};
++    for (const auto& entry : kInstructionDesc) {
++      const auto i = uint32_t(entry.opcode);
++      if (i < table.size() && !table[i]) table[i] = &entry;
++    }
++    return table;
++  }();
++  if (uint32_t(opcode) < core.size()) {
++    const auto* entry = core[uint32_t(opcode)];
++    if (!entry) return SPV_ERROR_INVALID_LOOKUP;
++    *desc = entry;
++    return SPV_SUCCESS;
++  }
++
+   // Metaphor: Look for the needle in the haystack.
+   const InstructionDesc needle(opcode);
+   auto where = std::lower_bound(
+--- a/source/val/validate_cfg.cpp
++++ b/source/val/validate_cfg.cpp
+@@ -1090,7 +1090,13 @@
+       // they dominate
+       for (auto block = begin(blocks) + 1; block != end(blocks); ++block) {
+         if (auto idom = (*block)->immediate_dominator()) {
+-          if (idom != function.pseudo_entry_block() &&
++          const auto* dom_label = idom->label();
++          const auto* label = (*block)->label();
++          const bool ordered = dom_label && label &&
++              dom_label->function() == &function &&
++              label->function() == &function &&
++              dom_label->LineNum() < label->LineNum();
++          if (!ordered && idom != function.pseudo_entry_block() &&
+               block == std::find(begin(blocks), block, idom)) {
+             return _.diag(SPV_ERROR_INVALID_CFG, _.FindDef(idom->id()))
+                    << "Block " << _.getIdName((*block)->id())
+--- a/source/cfa.h
++++ b/source/cfa.h
+@@ -41,17 +41,6 @@
+     cbb_ptr block;  ///< pointer to the block
+     bb_iter iter;   ///< Iterator to the current child node being processed
+   };
+-
+-  /// Returns true if a block with @p id is found in the @p work_list vector
+-  ///
+-  /// @param[in] work_list  Set of blocks visited in the depth first
+-  /// traversal
+-  ///                       of the CFG
+-  /// @param[in] id         The ID of the block being checked
+-  ///
+-  /// @return true if the edge work_list.back().block->id() => id is a back-edge
+-  static bool FindInWorkList(const std::vector<block_info>& work_list,
+-                             uint32_t id);
+
+  public:
+   /// @brief Depth first traversal starting from the \p entry BasicBlock
+@@ -154,15 +143,6 @@
+ };
+
+ template <class BB>
+-bool CFA<BB>::FindInWorkList(const std::vector<block_info>& work_list,
+-                             uint32_t id) {
+-  for (const auto& b : work_list) {
+-    if (b.block->id() == id) return true;
+-  }
+-  return false;
+-}
+-
+-template <class BB>
+ void CFA<BB>::DepthFirstTraversal(const BB* entry,
+                                   get_blocks_func successor_func,
+                                   std::function<void(cbb_ptr)> preorder,
+@@ -184,7 +164,8 @@
+   assert(postorder && "The postorder function cannot be empty.");
+   assert(terminal && "The terminal function cannot be empty.");
+
+-  std::unordered_set<uint32_t> processed;
++  // Presence means visited; true means still on the active path.
++  std::unordered_map<uint32_t, bool> processed;
+
+   /// NOTE: work_list is the sequence of nodes from the root node to the node
+   /// being processed in the traversal
+@@ -193,24 +174,25 @@
+
+   work_list.push_back({entry, std::begin(*successor_func(entry))});
+   preorder(entry);
+-  processed.insert(entry->id());
++  processed.emplace(entry->id(), true);
+
+   while (!work_list.empty()) {
+     block_info& top = work_list.back();
+     if (terminal(top.block) || top.iter == end(*successor_func(top.block))) {
+       postorder(top.block);
++      if (backedge) processed.at(top.block->id()) = false;
+       work_list.pop_back();
+     } else {
+       BB* child = *top.iter;
+       top.iter++;
+-      if (backedge && FindInWorkList(work_list, child->id())) {
+-        backedge(top.block, child);
+-      }
+-      if (processed.count(child->id()) == 0) {
++      const auto found = processed.find(child->id());
++      if (found != processed.end()) {
++        if (backedge && found->second) backedge(top.block, child);
++      } else {
+         preorder(child);
+         work_list.emplace_back(
+             block_info{child, std::begin(*successor_func(child))});
+-        processed.insert(child->id());
++        processed.emplace(child->id(), true);
+       }
+     }
+   }
+@@ -275,34 +257,18 @@
+     }
+   }
+
++  // idoms has a unique postorder index for each distinct block.
++  // Iterating those indices emits exactly the old sort order.
+   std::vector<std::pair<bb_ptr, bb_ptr>> out;
+-  for (auto idom : idoms) {
+-    // At this point if there is no dominator for the node, just make it
+-    // reflexive.
+-    auto dominator = std::get<1>(idom).dominator;
+-    if (dominator == undefined_dom) {
+-      dominator = std::get<1>(idom).postorder_index;
+-    }
+-    // NOTE: performing a const cast for convenient usage with
+-    // UpdateImmediateDominators
+-    out.push_back({const_cast<BB*>(std::get<0>(idom)),
+-                   const_cast<BB*>(postorder[dominator])});
+-  }
+-
+-  // Sort by postorder index to generate a deterministic ordering of edges.
+-  std::sort(
+-      out.begin(), out.end(),
+-      [&idoms](const std::pair<bb_ptr, bb_ptr>& lhs,
+-               const std::pair<bb_ptr, bb_ptr>& rhs) {
+-        assert(lhs.first);
+-        assert(lhs.second);
+-        assert(rhs.first);
+-        assert(rhs.second);
+-        auto lhs_indices = std::make_pair(idoms[lhs.first].postorder_index,
+-                                          idoms[lhs.second].postorder_index);
+-        auto rhs_indices = std::make_pair(idoms[rhs.first].postorder_index,
+-                                          idoms[rhs.second].postorder_index);
+-        return lhs_indices < rhs_indices;
+-      });
++  out.reserve(idoms.size());
++  for (size_t i = 0; i < postorder.size(); ++i) {
++    const auto& detail = idoms.at(postorder[i]);
++    if (detail.postorder_index != i) continue;
++    const size_t parent = detail.dominator == undefined_dom
++                              ? i
++                              : detail.dominator;
++    out.emplace_back(const_cast<BB*>(postorder[i]),
++                     const_cast<BB*>(postorder[parent]));
++  }
+   return out;
+ }

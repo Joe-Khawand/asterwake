@@ -18,6 +18,9 @@ TOOLS = {
     'raises.py': 'import os\ndef f(): raise FileNotFoundError(2, "No such file", "/x/romfs/a.bin")\nprint("progress: 1/2", flush=True)\nf()\n',
     'red_then_raises.py': 'print("[RED] /a.bin: an earlier red line (its shaders are left out)", flush=True)\nraise KeyError("vs_lib.bin")\n',
     'memory.py': 'raise MemoryError()\n',
+    'full.py': 'import errno\nraise OSError(errno.ENOSPC, "full", "module.r.tmp")\n',
+    'worker.py': 'raise RuntimeError("shader worker, the batch from 1234: OSError: [Errno 28] No space left on device")\n',
+    'log_full.py': 'import errno, sys\nclass Full:\n    def write(self, text): raise OSError(errno.ENOSPC, "full")\n    def flush(self): pass\nsys.stderr = Full()\nraise RuntimeError("worker stopped")\n',
     'exit_text.py': 'import sys\nsys.exit("usage: exit_text.py <in> <out>")\n',
     'exit_red.py': 'import sys\nsys.exit("[RED] the dump has no RomFS")\n',
     'exit_code.py': 'import sys\nsys.exit(3)\n',
@@ -28,7 +31,7 @@ TOOLS = {
     'keeps.py': 'import gc\ngc.disable()\nHELD = [bytes(1 << 20) for _ in range(64)]\ndef f(): return HELD\n',
 }
 
-DRIVER = '''import gc, json, os, resource, sys, tracemalloc
+DRIVER = '''import errno, gc, io, json, os, resource, sys, tracemalloc
 ns = {}
 exec(compile(sys.argv[1], 'dm_pack.c RUNNER', 'exec'), ns)
 d = sys.argv[2]
@@ -41,6 +44,16 @@ for t in sorted(os.listdir(d)):
     code = ns['run'](os.path.join(d, t), [], [], log); left = tracemalloc.get_traced_memory()[0]
     if traced: tracemalloc.stop()
     with open(log, encoding='utf-8') as f: out[t] = [code, f.read().splitlines(), left, gc.isenabled()]
+def full(*args):
+    raise OSError(errno.ENOSPC, "full")
+opener = ns['_open']
+for where in ('open', 'flush', 'close'):
+    stream = io.StringIO()
+    if where != 'open': setattr(stream, where, full)
+    ns['_open'] = full if where == 'open' else lambda log: stream
+    out[where] = ns['run'](os.path.join(d, 'ok.py'), [], [], 'log')
+ns['_open'] = opener
+out['resumed'] = ns['run'](os.path.join(d, 'ok.py'), [], [], os.devnull)
 peaks = []   # the process's peak after 2 and after 6 more rounds of a worker: grows by a worker's memory each round when a close leaves it
 if sys.version_info >= (3, 14):
     for n in (2, 6):
@@ -85,6 +98,15 @@ class Runner(unittest.TestCase):
     def test_memory_error(self):   # PrepareText.toolStopped: "MemoryError" in the line gives the out-of-memory text
         self.assertEqual(self.runs['memory.py'][0], 1)
         self.assertEqual(self.last_red('memory.py'), '[RED] MemoryError (memory.py:1)')
+
+    def test_full_storage(self):
+        self.assertEqual(self.runs['full.py'][0], -28)
+        self.assertIn('[Errno 28]', self.last_red('full.py'))
+        self.assertIn('[Errno 28]', self.last_red('worker.py'))
+        self.assertEqual(self.runs['log_full.py'][:2], [-28, []])
+        for where in ('open', 'flush', 'close'):
+            self.assertEqual(self.runs[where], -28, where)
+        self.assertEqual(self.runs['resumed'], 0)
 
     def test_exit_text_is_a_red_line(self):
         self.assertEqual(self.runs['exit_text.py'][:2], [1, ['[RED] usage: exit_text.py <in> <out>']])

@@ -71,6 +71,18 @@ class BufferLoads(unittest.TestCase):
         self.assertEqual(self.n, len(READS) + 1)
         self.assertEqual(sorted(calls(self.after).values()), [2, len(READS) + 1], 'two lookups, one call a word, no helper call left')
 
+    def test_worker_releases_module_before_batch_collection(self):
+        import gc, weakref
+        m = self.before.copy()
+        tables = {next(v['id'] for v in m.resources() if v['binding'] == 0)}
+        ref = weakref.ref(m)
+        if gc.isenabled(): self.addCleanup(gc.enable)
+        gc.disable()
+        self.assertEqual(spv.buffer_loads(m, tables), len(READS) + 1)
+        self.assertEqual(m.data(), self.after.data())
+        del m
+        self.assertIsNone(ref())
+
     def test_left_alone(self):
         """a read nothing bounds, one bounded by another handle's size, and one whose other value is not 0"""
         for more in ('io.w[50] = gload(lo0 << 4, ((hi0 << 4) | (lo0 >> 28)) & 0x1ffffu);',
