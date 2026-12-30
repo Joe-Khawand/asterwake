@@ -1115,6 +1115,17 @@ class ProgressTest {
         assert saved.advanced(context, "title", null);
         File baseRecord = ComputeProgress.file(context, cache, "title");
         File plan = new File(baseRecord + ".parts"), recipes = new File(baseRecord + ".logged");
+        // With no previous cache and no compute shaders, the very first saved part counts.
+        Files.delete(baseRecord.toPath());
+        ComputeProgress.Saved empty = new ComputeProgress.Saved();
+        assert !empty.advanced(context, "title", null);
+        Files.writeString(plan.toPath(), stamp+"100 16000 0");
+        ComputeProgress.Saved orphan = new ComputeProgress.Saved();
+        assert !orphan.advanced(context, "title", null);
+        Files.writeString(baseRecord.toPath(), stamp+"0 0 0");
+        assert empty.advanced(context, "title", null) : "first parts";
+        assert !orphan.advanced(context, "title", null) : "previous parts";
+        Files.writeString(baseRecord.toPath(), stamp+"8092 8092 0");
         Files.writeString(plan.toPath(), stamp+"0 20000 0");
         assert !saved.advanced(context, "title", null);
         Files.writeString(plan.toPath(), stamp+"1 20000 0");
@@ -1127,6 +1138,31 @@ class ProgressTest {
         assert saved.advanced(context, "title", null);
         Files.writeString(recipes.toPath(), stamp+"1 700 0");
         assert saved.advanced(context, "title", null);
+        // Rechecking stored parts can replace an old full record long after compute
+        // starts. This can happen even with the same compute cache and plan size.
+        for (boolean replace : new boolean[]{false, true}) {
+            Files.writeString(baseRecord.toPath(), stamp+"8092 8092 0");
+            Files.writeString(plan.toPath(), stamp+"16000 16000 0");
+            Files.writeString(recipes.toPath(), stamp+"700 700 0");
+            ComputeProgress.Saved renewal = new ComputeProgress.Saved();
+            renewal.advanced(context, "title", null);
+            if (replace) Files.writeString(baseRecord.toPath(), "1 fedcba0987654321 0 4000 0");
+            assert !renewal.advanced(context, "title", null);
+            Files.writeString(recipes.toPath(), stamp+"0 700 0");
+            assert !renewal.advanced(context, "title", null);
+            for (int pass = 1; pass <= 27; pass++) {
+                Files.writeString(plan.toPath(), stamp+(pass * 100)+" 16000 0");
+                assert renewal.advanced(context, "title", null) == (pass > 1) : "renewal " + pass;
+            }
+            for (String counts : new String[]{"broken", "0 18000 0", "2700 18000 0", "2800 18000 100", "16000 16000 0", "2700 16000 0"}) {
+                Files.writeString(plan.toPath(), stamp+counts);
+                assert !renewal.advanced(context, "title", null) : counts;
+            }
+            Files.writeString(recipes.toPath(), stamp+"1 700 0");
+            assert renewal.advanced(context, "title", null);
+            assert !renewal.advanced(context, "title", null);
+        }
+        Files.writeString(baseRecord.toPath(), stamp+"8092 8092 0");
         Files.delete(plan.toPath()); Files.delete(recipes.toPath());
         assert !saved.advanced(context, "title", null);
         // The first launch can replace a previous library's large cursor. A new identity

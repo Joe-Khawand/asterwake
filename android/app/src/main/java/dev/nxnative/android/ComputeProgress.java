@@ -69,35 +69,52 @@ final class ComputeProgress {
     /** One preparation can need many memory-limited processes. Count new work saved in
      * each phase, even when the displayed percentage is unchanged or the plan is recounted. */
     static final class Saved {
-        private int compute, parts, logged;
+        private int compute;
+        private final Plan parts = new Plan(), logged = new Plan();
         private String identity;
-        private boolean replaced;
+        private boolean sampled, replaced;
 
-        private static int made(ComputeProgress p) { return p == null ? 0 : p.done - p.skipped; }
+        // Parts and recorded pipelines can be rechecked without replacing the compute
+        // cache. The old count can linger for several processes. Its first drop is
+        // not progress. Track highs from there and never credit the old count again.
+        private static final class Plan {
+            private int before, high = -1;
+
+            boolean advanced(ComputeProgress p, boolean baseline) {
+                if (p == null) return false;
+                int made = p.done - p.skipped;
+                if (baseline) before = made;
+                if (made == before) return false;
+                boolean more = made > (high < 0 ? before : high);
+                high = Math.max(high, made);
+                return more;
+            }
+        }
 
         boolean advanced(Context c, String title, String build) {
             File root = c.getExternalFilesDir(null);
             if (root == null) return false;
             File base = file(c, GpuCacheLease.cacheDirectory(root, title, build), title);
             ComputeProgress cursor = read(base);
-            if (cursor == null) return false;
+            boolean baseline = !sampled;
+            sampled = true;
+            // A fresh pass can have no compute cursor yet. Remember any old parts
+            // now so the first process to save work is measured against the right files.
+            if (cursor == null && !baseline) return false;
             // Native can reject the previous library's cursor when this pass first opens
             // its cache. Only one replacement belongs to a pass. Alternation must stop.
-            if (identity == null) identity = cursor.identity;
-            if (!identity.equals(cursor.identity)) {
+            if (cursor != null && identity != null && !identity.equals(cursor.identity)) {
                 if (replaced) return false;
                 replaced = true;
-                identity = cursor.identity;
                 compute = 0;
             }
-            int nextCompute = made(cursor);
-            int nextParts = partsWanted(c, title) ? made(read(new File(base + ".parts"))) : 0;
-            int nextLogged = made(read(new File(base + ".logged")));
-            // A reset or a return to a previous high is not another reason to retry.
-            boolean advanced = nextCompute > compute || nextParts > parts || nextLogged > logged;
+            if (cursor != null) identity = cursor.identity;
+            int nextCompute = cursor == null ? 0 : cursor.done - cursor.skipped;
+            boolean advanced = nextCompute > compute;
             compute = Math.max(compute, nextCompute);
-            parts = Math.max(parts, nextParts);
-            logged = Math.max(logged, nextLogged);
+            // Sample all phases even when another one advanced.
+            if (partsWanted(c, title)) advanced |= parts.advanced(read(new File(base + ".parts")), baseline);
+            advanced |= logged.advanced(read(new File(base + ".logged")), baseline);
             return advanced;
         }
     }
