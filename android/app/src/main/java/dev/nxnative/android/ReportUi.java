@@ -20,6 +20,7 @@ import org.json.JSONException;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -185,7 +186,7 @@ final class ReportUi {
 
     private final class Draft {
         final ReportData data;
-        final List<byte[]> pictures = new ArrayList<>();
+        final Map<Button, byte[]> pictures = new LinkedHashMap<>();
         final LinearLayout box = box(), images = box();
         final EditText note = new EditText(a);
         final AlertDialog dialog;
@@ -231,6 +232,7 @@ final class ReportUi {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(on);
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(on);
             choose.setEnabled(on);
+            for (Button remove : pictures.keySet()) remove.setEnabled(on);
         }
 
         void pick() {
@@ -243,7 +245,6 @@ final class ReportUi {
 
         void add(ReportPicture picture) {
             byte[] jpeg = picture.jpeg;
-            pictures.add(jpeg);
             LinearLayout row = Ui.add(images, box(), 8);
             ImageView view = new ImageView(a);
             view.setAdjustViewBounds(true);
@@ -251,11 +252,12 @@ final class ReportUi {
             view.setImageBitmap(picture.preview);
             view.setContentDescription(Tx.s(R.string.game_picture));
             Ui.add(row, view, 0);
-            button(row, R.string.common_remove, Ui.Kind.QUIET, () -> {
-                pictures.remove(jpeg);
+            Button remove = button(row, R.string.common_remove, Ui.Kind.QUIET, () -> {
+                pictures.values().remove(jpeg);
                 images.removeView(row);
                 choose.setVisibility(View.VISIBLE);
             });
+            pictures.put(remove, jpeg);
             if (pictures.size() == 2) choose.setVisibility(View.GONE);
         }
 
@@ -306,7 +308,7 @@ final class ReportUi {
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
             note.setEnabled(false);
             String raw = note.getText().toString();
-            List<byte[]> selected = new ArrayList<>(pictures);
+            List<byte[]> selected = new ArrayList<>(pictures.values());
             new Thread(() -> {
                 try {
                     ReportService.queue(a).add(data.id, data.encode(raw, selected), false, 0);
