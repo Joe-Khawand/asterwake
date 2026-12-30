@@ -396,7 +396,7 @@
     X(DM_VK_PARTLOG,             0, live, sync, "", 0, "1: one line for each part a submission goes to the queue in (its draws, when it ended) and for each part the...") \
     X(DM_VK_PARTS,               0, restart, pso, "", 0, "1: both shader parts of every pair the game's files name are compiled before play and kept on disk; a new pipeline is joined...") \
     X(DM_VK_PARTS_FRAME_MS,      8, live, pso, "", 0, "=<ms>: how long the draws of one frame may load shader parts made before play; a draw past that is left out until a...") \
-    X(DM_VK_PARTS_KEEP,        VKS_AT_USE, live, pso, "", 0, "=<n> newest shader parts to keep (default 2048 under memory pressure, all otherwise). An explicit count always applies. -1 keeps all") \
+    X(DM_VK_PARTS_KEEP,        VKS_AT_USE, live, pso, "", 0, "=<n> newest shader parts to keep. Under pressure keep 2048, or after a large prewarm 1024 with RAM saver and 512 with Strong. An explicit count always applies. -1 keeps all") \
     X(DM_VK_PARTS_MB,            4096, restart, pso, "", 0, "=<MiB> (default 4096): the most the store of shader parts may hold; 0 no limit") \
     X(DM_VK_PART_SERIAL,         0, live, sync, "", 0, "1: the queue is idle before each submission and each continuation of one is recorded, so the GPU never runs...") \
     X(DM_VK_PASS_CLEARS,         1, live, sync, "", 0, "0: clears of the bound targets are made outside the render pass instead of inside the pass over them (each...") \
@@ -482,7 +482,7 @@
     X(DM_VK_PSO_FAIR_MS,         2000, restart, pso, "", 0, "=<ms>: with DM_VK_PSO_ORDER on: how long the oldest pipeline the asynchronous threads have queued waits...") \
     X(DM_VK_PSO_JOIN,            1, live, pso, "", 0, "0: a draw whose pipeline is new is left out until a background thread has made it, also when both its shader parts exist...") \
     X(DM_VK_PSO_LIBS_AHEAD,      0, restart, pso, "", 0, "0: a program's shader libraries are made at its first draw; 1 when the game creates a program...") \
-    X(DM_VK_PSO_LIBS_AHEAD_MB,   512, restart, pso, "", 0, "=<MiB>: with DM_VK_PSO_LIBS_AHEAD: no more shader libraries are made ahead while the driver's pipeline cache...") \
+    X(DM_VK_PSO_LIBS_AHEAD_MB,   512, restart, pso, "", 0, "=<MiB> stop loading shader parts ahead at this store size (driver cache size when compiling). 0 disables the size limit. An explicit value replaces RAM saver's count limit") \
     X(DM_VK_PSO_OPT_CALM,        100, live, pso, "", 0, "=<ms>: the background optimizer waits until the recording thread has made no pipeline for this long, at most a second a job...") \
     X(DM_VK_PSO_OPT_CORES,       1,   live, pso, "", 0, "0: the background optimizer of linked pipelines may run on the fastest cores too, as before...") \
     X(DM_VK_PSO_OPT_MEM_MB,      2048, live, pso, "", 0, "=<MiB>: on Strong keep the linked pipeline when MemAvailable is below this. 0 disables this check") \

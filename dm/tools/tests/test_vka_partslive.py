@@ -24,8 +24,17 @@ static void *test_calloc(size_t n, size_t size) { return fail_alloc ? NULL : cal
 #include <assert.h>
 #include <pthread.h>
 #include <stdatomic.h>
-#define VKA_ENV(k,d) (d)
-#define VKA_ENVF(k,d) (d)
+static int opt_saver, opt_ahead;
+static double opt_keep = NAN;
+enum { VKA_PW_GFX = 1, VKA_PW_CS };
+static int vka_env_str(const char *k, char *buf, size_t n) {
+    assert(!strcmp(k, "DM_VK_PSO_LIBS_AHEAD_MB"));
+    return opt_ahead;
+}
+#define vklr_strong(s) ((s) >= 2)
+#define VLOG(...) ((void)0)
+#define VKA_ENV(k,d) (!strcmp(k, "DM_VK_RAM_SAVER") ? opt_saver : (d))
+#define VKA_ENVF(k,d) (!strcmp(k, "DM_VK_PARTS_KEEP") ? opt_keep : (d))
 #define VK_SUCCESS 0
 #define VK_NULL_HANDLE NULL
 typedef void *VkPipeline;
@@ -44,9 +53,9 @@ static struct { int dev; } V;
 static void destroy(int dev, void *p, void *a) { destroyed++; }
 static void drop(int dev, void *p, void *a) {}
 static struct { int (*vkGetPipelineCacheData)(int, int, size_t *, void *); void (*vkDestroyPipeline)(int,void*,void*), (*vkDestroyPipelineCache)(int,void*,void*); } vk = {NULL, destroy, drop};
-static void *live[4097];
+static void *live[4098];
 static void **km_slot(int *lib, const void *k, uint64_t h) {
-    assert(lib == &g_lib[1] && !memcmp(k, "key", 4) && h && h <= 4096);
+    assert(lib == &g_lib[1] && !memcmp(k, "key", 4) && h && h <= 4097);
     return &live[h];
 }
 typedef struct { int chash; struct { int stage; } *e; } vka_shader;
@@ -89,7 +98,6 @@ class PartsLive(unittest.TestCase):
         code += PSO[PSO.index('typedef struct la_job '):PSO.index('static la_job *g_la_head')]
         code += r'''
 #define VKA_NSTAGE 6
-#define VLOG(...) ((void)0)
 static _Atomic uint64_t g_la_gpl, g_la_unres, g_la_other, g_la_budget;
 static int lookups;
 static int gpl_on(void) { return 1; }
@@ -99,7 +107,8 @@ static vka_shader *vka_shader_by_key(uint64_t key) { lookups++; return NULL; }
         worker = function(PSO, 'la_one')
         code += worker[:worker.index('    uint64_t k5[')] + '}\n'
         code += r'''
-int main(void) {
+int main(int argc, char **argv) {
+    opt_ahead = argc > 1;   // restart-only switch, including an explicit 512
     uint64_t start = now;
     void *slot = LIB_BUSY;
     t_part_pc[0] = &g_pt[0]; t_part_raw[0] = 100;
@@ -209,7 +218,46 @@ int main(void) {
     assert(!pthread_rwlock_unlock(&g_lib_use));
     now += 1000000000; la_sweep();
     assert(g_pl_parts == 3072 && parts_bytes() == held - 25600);
-    while (g_pl.n) vkpl_free(vkpl_take(&g_pl, now, 0, 0));
+    // Only limit speculation once a large set of whole pipelines is actually ready.
+    compiling = 0; avail = 4096; now += 1000000000;
+    opt_saver = 2;
+    for (int i = 0; i < 2047; i++) la_prewarmed(VKA_PW_GFX, 1);
+    la_prewarmed(VKA_PW_CS, 1);
+    la_prewarmed(VKA_PW_GFX, 0);
+    assert(!la_over_budget());
+    la_prewarmed(VKA_PW_GFX, 1); opt_saver = 0;
+    assert(!la_over_budget());
+    opt_saver = 1;
+    if (opt_ahead) {
+        assert(!la_over_budget());
+        opt_keep = 0;
+        for (int i = 0; i < 12; i++) { now += 1000000000; la_sweep(); }
+        assert(!g_pl_parts && !parts_bytes());
+        return 0;
+    }
+    assert(la_over_budget());
+    opt_keep = -1;
+    assert(!la_over_budget());
+    opt_keep = NAN;
+    for (int i = 0; i < 5; i++) { now += 1000000000; la_sweep(); }
+    assert(g_pl_parts == 1792 && !la_over_budget());
+    opt_saver = 2;
+    assert(la_over_budget());
+    la_one(&job);
+    assert(lookups == 2 && g_la_budget == 3);
+    // Even over the limit a draw can load a part. Recent loads survive ordinary sweeps.
+    int before = loads;
+    assert(parts_load(&p, &k, &g, 1) && loads == before + 2);
+    t_part_pc[0] = &g_pt[0]; t_part_raw[0] = 65536;
+    live[4097] = LIB_BUSY;
+    assert(lib_publish(&live[4097], (void *)0x100100, PART_CACHED, L_PRE, "key", 4, 4097));
+    assert(live[4097] == (void *)0x100100 && g_pl_parts == 1793);
+    avail = 1024;
+    for (int i = 0; i < 9; i++) { now += 1000000000; la_sweep(); }
+    assert(g_pl_parts == 512 && live[4097] == (void *)0x100100);
+    opt_keep = 0;
+    for (int i = 0; i < 2; i++) { now += 1000000000; la_sweep(); }
+    assert(!g_pl_parts && !parts_bytes());
 }
 '''
         with tempfile.TemporaryDirectory() as d:
@@ -217,6 +265,7 @@ int main(void) {
             c.write_text(code)
             subprocess.run(['clang', '-O1', '-Wall', '-Werror', '-fsanitize=address,undefined', '-I', str(VK), str(c), '-o', str(x)], check=True)
             subprocess.run([str(x)], check=True, timeout=30)
+            subprocess.run([str(x), 'explicit'], check=True, timeout=30)
 
 
 if __name__ == '__main__':

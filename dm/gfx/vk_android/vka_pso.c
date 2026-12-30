@@ -2026,7 +2026,32 @@ static void la_learn(const uint64_t key[5], const void *kb, uint32_t klen, int k
 static int la_known(const uint64_t key[5]) { pthread_mutex_lock(&g_la_mu); int r = vkla_prog_has(&la_state()->known, key); pthread_mutex_unlock(&g_la_mu); return r; }
 // With the store there is one vk-pslib. It alone reads memory for loading and sweeping, also when the program queue is idle.
 static vkpl_state g_pl; static _Atomic uint64_t g_pl_freed, g_pl_raw; static _Atomic uint32_t g_pl_parts;
+static _Atomic uint32_t g_pl_ready;   // prewarm workers, successful whole graphics pipelines only
+static void la_prewarmed(int kind, int built) {
+    if (built && kind == VKA_PW_GFX) atomic_fetch_add(&g_pl_ready, 1);
+}
 static int la_memory(uint64_t t) { return vkpl_memory(&g_pl, t, (uint32_t)VKA_ENV("DM_VK_PREWARM_MEM_MB", 2048), mem_avail_mb); }
+// With a large set of whole pipelines ready, far fewer draws need the libraries guessed from new
+// programs. Leave cold starts and explicit budgets alone. Only the worker stops at this count.
+static double la_keep_setting(void) { return VKA_ENVF("DM_VK_PARTS_KEEP", NAN); }
+static uint32_t la_store_limit(double keep) {
+    int saver = VKA_ENV("DM_VK_RAM_SAVER", 0);
+    uint32_t ready = atomic_load(&g_pl_ready);
+    if (saver <= 0 || ready < 2048 || !isnan(keep)) return 0;
+    static int custom_mb = -1, told;   // one store worker, restart-only size setting
+    if (custom_mb < 0) {
+        char value[32];
+        custom_mb = vka_env_str("DM_VK_PSO_LIBS_AHEAD_MB", value, sizeof value);
+    }
+    if (custom_mb) return 0;
+    uint32_t limit = vklr_strong(saver) ? 1024 : 2048;
+    if (!told) {
+        told = 1;
+        VLOG("RAM saver: %u graphics pipelines ready at prewarm, stop loading ahead at %u shader parts, keep %u under pressure (%u held, %.1f MiB in the store)",
+             ready, limit, limit / 2, atomic_load(&g_pl_parts), parts_bytes() / 1048576.0);
+    }
+    return limit;
+}
 // The driver's pipeline cache over DM_VK_PSO_LIBS_AHEAD_MB (0: no limit). Its size is asked (vkGetPipelineCacheData without a buffer: Mesa adds up its objects, nothing
 // copied) at most every 32 libraries made or every 10 s. Only la_main calls it
 static int la_over_budget(void) {   // (the la threads share it: under its own lock)
@@ -2035,7 +2060,8 @@ static int la_over_budget(void) {   // (the la threads share it: under its own l
     if (mb < 0) mb = VKA_ENV("DM_VK_PSO_LIBS_AHEAD_MB", 512);
     int over = 0;
     if (!la_compile()) {   // loaded, not compiled: by the bytes loaded so far, and by what the phone has left (as the boot hold), asked at most every second
-        over = la_memory(now_ns()) || (mb > 0 && parts_bytes() >> 20 >= (uint64_t)mb);
+        uint32_t limit = la_store_limit(la_keep_setting());
+        over = la_memory(now_ns()) || (mb > 0 && parts_bytes() >> 20 >= (uint64_t)mb) || (limit && atomic_load(&g_pl_parts) >= limit);
         pthread_mutex_unlock(&mu);
         return over;
     }
@@ -2085,7 +2111,10 @@ static void la_sweep(void) {   // at most every second, and a few hundred parts 
     if (!atomic_load(&g_pl_parts) || t - last < 1000000000ull) return;
     la_memory(t);
     int mb = VKA_ENV("DM_VK_PSO_LIBS_AHEAD_MB", 512), full = mb > 0 && parts_bytes() >> 20 >= (uint64_t)mb * 7 / 8;
-    int keep = vkpl_keep(&g_pl, VKA_ENVF("DM_VK_PARTS_KEEP", NAN), full);
+    double setting = la_keep_setting();
+    uint32_t limit = la_compile() ? 0 : la_store_limit(setting);
+    int keep = vkpl_keep(&g_pl, setting, full || (limit && atomic_load(&g_pl_parts) >= limit * 7 / 8));
+    if (limit && keep > 0) keep = (int)limit / 2;   // make room for the next area, with the same grace period
     uint64_t age = keep ? 60000000000ull : 0;   // a new program named it in the last minute: finish loading the area first
     if (keep < 0 || atomic_load(&g_pl_parts) <= (uint32_t)keep) return;
     last = t;
@@ -3325,6 +3354,7 @@ static void *pw_main(void *a) {
                 }
             }
         }
+        la_prewarmed(r.kind, built);
         if (built) {
             uint64_t elapsed = now_ns() - start;
             pthread_mutex_lock(&g_pw_mu);
