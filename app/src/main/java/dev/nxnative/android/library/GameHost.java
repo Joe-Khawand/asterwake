@@ -1,8 +1,7 @@
 package dev.nxnative.android.library;
 
 import dev.nxnative.android.Native;
-import dev.nxnative.android.Pack;
-import dev.nxnative.android.Profile;
+import dev.nxnative.android.settings.Profile;
 
 import java.io.File;
 import java.io.IOException;

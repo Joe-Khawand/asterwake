@@ -2,7 +2,7 @@ package dev.nxnative.android.prepare;
 
 import dev.nxnative.android.BuildConfig;
 import dev.nxnative.android.Native;
-import dev.nxnative.android.Pack;
+import dev.nxnative.android.library.Pack;
 import dev.nxnative.android.PackService;
 import dev.nxnative.android.formats.Nup;
 import dev.nxnative.android.formats.PickedPath;

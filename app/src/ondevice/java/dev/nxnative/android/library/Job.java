@@ -1,8 +1,7 @@
 package dev.nxnative.android.library;
 
 import dev.nxnative.android.BuildConfig;
-import dev.nxnative.android.Pack;
-import dev.nxnative.android.Profile;
+import dev.nxnative.android.settings.Profile;
 import dev.nxnative.android.R;
 import dev.nxnative.android.base.Tx;
 import dev.nxnative.android.formats.CopyPlan;

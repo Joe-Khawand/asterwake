@@ -1,4 +1,4 @@
-package dev.nxnative.android;
+package dev.nxnative.android.settings;
 
 import java.io.File;
 import java.io.IOException;

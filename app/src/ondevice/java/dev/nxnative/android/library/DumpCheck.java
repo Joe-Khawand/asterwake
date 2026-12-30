@@ -1,6 +1,6 @@
 package dev.nxnative.android.library;
 
-import dev.nxnative.android.Profile;
+import dev.nxnative.android.settings.Profile;
 
 import android.os.StatFs;
 

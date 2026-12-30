@@ -1,5 +1,7 @@
-package dev.nxnative.android;
+package dev.nxnative.android.library;
 
+import dev.nxnative.android.BuildConfig;
+import dev.nxnative.android.settings.Profile;
 import dev.nxnative.android.formats.Npdm;
 import dev.nxnative.android.base.Words;
 import dev.nxnative.android.formats.Nsp;
@@ -39,7 +41,7 @@ public final class Pack {
     // are the application's) and each program index's RomFS (the host's DM_ROMFS_PROGRAM_<i>: 0 is the game's, the edition mounts it as "conorig"). 0 / "" / empty otherwise
     public final int program;
     final String application;
-    final Map<Integer, String> romfsProgram = new LinkedHashMap<>();
+    public final Map<Integer, String> romfsProgram = new LinkedHashMap<>();
 
     private Pack(File dir, Map<String, List<String>> rows) throws IOException {
         this.dir = dir;
@@ -290,13 +292,13 @@ public final class Pack {
      * it is done as long as the game plays without it: on demand, or on the older library of the pack (the code update by itself after an app update that has a new shader
      * translator; it was refused and the game's card said "Could not prepare", 2026-12-23)
      */
-    static String finishProblem(File dir, String titleId, boolean codeOnly, String gameEnv) {
+    public static String finishProblem(File dir, String titleId, boolean codeOnly, String gameEnv) {
         String lp = codeOnly ? libraryBlock(dir, titleId, gameEnv) : libraryProblem(dir, titleId);
         return lp != null && codeOnly && playableLibrary(dir, titleId) != null ? null : lp;
     }
 
     /** The whole library of another version the host can play although this version's is there too (PackCheck.olderWhileBuilding), null when none */
-    static File olderLibrary(File dir, String titleId) {
+    public static File olderLibrary(File dir, String titleId) {
         return ShaderLibs.playable(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, true);
     }
 
@@ -349,7 +351,7 @@ public final class Pack {
     }
 
     /** The library versions a pack folder holds (shaders/v-<V>/dmsh_vk.lib) */
-    static List<String> libraryVersions(File dir) {
+    public static List<String> libraryVersions(File dir) {
         List<String> out = new ArrayList<>();
         File[] l = new File(dir, "shaders").listFiles(f -> f.getName().startsWith("v-") && new File(f, "dmsh_vk.lib").isFile());
         if (l != null) for (File f : l) out.add(f.getName().substring(2));

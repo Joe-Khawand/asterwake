@@ -1,5 +1,8 @@
-package dev.nxnative.android;
+package dev.nxnative.android.library;
 
+import dev.nxnative.android.BuildConfig;
+import dev.nxnative.android.NxPlayback;
+import dev.nxnative.android.settings.Profile;
 import dev.nxnative.android.base.Verdict;
 import dev.nxnative.android.base.Words;
 import dev.nxnative.android.formats.Streams;

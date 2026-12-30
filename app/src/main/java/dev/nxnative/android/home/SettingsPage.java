@@ -3,7 +3,7 @@ package dev.nxnative.android.home;
 import dev.nxnative.android.BuildConfig;
 import dev.nxnative.android.MainActivity;
 import dev.nxnative.android.PackService;
-import dev.nxnative.android.Profile;
+import dev.nxnative.android.settings.Profile;
 import dev.nxnative.android.R;
 import dev.nxnative.android.base.Tx;
 import dev.nxnative.android.controllers.PadMapUi;

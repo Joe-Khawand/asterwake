@@ -1,7 +1,7 @@
 package dev.nxnative.android.play;
 
 import dev.nxnative.android.GameActivity;
-import dev.nxnative.android.Pack;
+import dev.nxnative.android.library.Pack;
 import dev.nxnative.android.library.BuildCheck;
 import dev.nxnative.android.library.CompanionFile;
 import dev.nxnative.android.settings.Prefs;

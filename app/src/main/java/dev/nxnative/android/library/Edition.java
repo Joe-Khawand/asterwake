@@ -1,8 +1,7 @@
 package dev.nxnative.android.library;
 
 import dev.nxnative.android.formats.Npdm;
-import dev.nxnative.android.Pack;
-import dev.nxnative.android.Profile;
+import dev.nxnative.android.settings.Profile;
 import dev.nxnative.android.formats.Nup;
 import dev.nxnative.android.settings.Prefs;
 

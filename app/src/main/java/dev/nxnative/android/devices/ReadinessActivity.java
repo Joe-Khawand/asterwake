@@ -2,9 +2,9 @@ package dev.nxnative.android.devices;
 
 import dev.nxnative.android.Native;
 import dev.nxnative.android.NxPlayback;
-import dev.nxnative.android.Pack;
-import dev.nxnative.android.PackCheck;
-import dev.nxnative.android.Profile;
+import dev.nxnative.android.library.Pack;
+import dev.nxnative.android.library.PackCheck;
+import dev.nxnative.android.settings.Profile;
 import dev.nxnative.android.R;
 import dev.nxnative.android.base.App;
 import dev.nxnative.android.base.ExitNotice;

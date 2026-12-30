@@ -3,7 +3,7 @@
 engine draws, a 4:3 layout made for it). Made from the games' profiles into the two files that need them, so a choice is written down once:
 
   prepare/rewrite/version_gates.py                                         the rewriter's gates, by module build ID (patch_nso.py, without the games' own patches)
-  app/src/main/java/dev/nxnative/android/VersionExtras.java the launcher's choices, by main build ID (its table, between the two marks)
+  app/src/main/java/dev/nxnative/android/settings/VersionExtras.java the launcher's choices, by main build ID (its table, between the two marks)
 
 The host's own rows are game.py's generic-header (with_extras). Every one of them does nothing until the player picks it; only how a version starts (start) and its 60 fps (FPS60) are there by themselves.
 
@@ -16,7 +16,7 @@ REPO = Path(__file__).resolve().parents[2]
 import game
 
 GATES = REPO / 'prepare/rewrite/version_gates.py'
-JAVA = REPO / 'app/src/main/java/dev/nxnative/android/VersionExtras.java'
+JAVA = REPO / 'app/src/main/java/dev/nxnative/android/settings/VersionExtras.java'
 SHAPE = {28, 29, 30, 31, 32, 38}   # runtime/base/dm.h: the gates that follow the picture's shape (OBS_PKP_*, OBS_OOT_WIDE, OBS_DKB_WIDE, OBS_MTF_WIDE)
 KINDS = SHAPE | {34, 35, 36, 41}   # and OBS_MTF_SIZE (a scene smaller than the game's own sizes), OBS_OOT_SHADOW and OBS_OOT_FOLIAGE (shorter distances), OBS_MTF_GLYPH (no lost glyphs at half rate)
 # How a version starts until the player picks something, where Fast or Sharp's own first start is worse than the size its profile was tuned to: the 3D scene in pixels at Sharp and Fast as

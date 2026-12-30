@@ -1,5 +1,7 @@
 package dev.nxnative.android;
 
+import dev.nxnative.android.settings.VersionExtras;
+import dev.nxnative.android.settings.Profile;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.List;

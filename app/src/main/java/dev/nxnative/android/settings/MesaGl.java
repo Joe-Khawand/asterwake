@@ -1,7 +1,6 @@
 package dev.nxnative.android.settings;
 
 import dev.nxnative.android.BuildConfig;
-import dev.nxnative.android.Profile;
 import dev.nxnative.android.formats.DriverZip;
 
 import android.content.Context;

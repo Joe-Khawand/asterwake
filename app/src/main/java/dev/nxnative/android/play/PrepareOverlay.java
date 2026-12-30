@@ -3,7 +3,7 @@ package dev.nxnative.android.play;
 import dev.nxnative.android.BuildConfig;
 import dev.nxnative.android.GameActivity;
 import dev.nxnative.android.Native;
-import dev.nxnative.android.Pack;
+import dev.nxnative.android.library.Pack;
 import dev.nxnative.android.R;
 import dev.nxnative.android.base.Tx;
 import dev.nxnative.android.library.ComputeProgress;

@@ -1,5 +1,6 @@
 package dev.nxnative.android;
 
+import dev.nxnative.android.library.Pack;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;

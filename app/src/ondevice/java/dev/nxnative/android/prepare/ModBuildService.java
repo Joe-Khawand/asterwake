@@ -1,8 +1,8 @@
 package dev.nxnative.android.prepare;
 
 import dev.nxnative.android.BuildConfig;
-import dev.nxnative.android.Pack;
-import dev.nxnative.android.PackCheck;
+import dev.nxnative.android.library.Pack;
+import dev.nxnative.android.library.PackCheck;
 import dev.nxnative.android.PackNative;
 import dev.nxnative.android.R;
 import dev.nxnative.android.base.Logs;

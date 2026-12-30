@@ -1,8 +1,7 @@
 package dev.nxnative.android.library;
 
 import dev.nxnative.android.NxPlayback;
-import dev.nxnative.android.Pack;
-import dev.nxnative.android.Profile;
+import dev.nxnative.android.settings.Profile;
 import dev.nxnative.android.base.Logs;
 import dev.nxnative.android.settings.GameOrder;
 import dev.nxnative.android.settings.Prefs;

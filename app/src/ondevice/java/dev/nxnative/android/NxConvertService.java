@@ -1,5 +1,7 @@
 package dev.nxnative.android;
 
+import dev.nxnative.android.settings.Profile;
+import dev.nxnative.android.library.Pack;
 import dev.nxnative.android.base.Tx;
 import dev.nxnative.android.library.AppStorage;
 import dev.nxnative.android.library.Game;

@@ -1,7 +1,7 @@
 package dev.nxnative.android.prepare;
 
 import dev.nxnative.android.BuildConfig;
-import dev.nxnative.android.Profile;
+import dev.nxnative.android.settings.Profile;
 import dev.nxnative.android.library.Job;
 
 import java.io.File;

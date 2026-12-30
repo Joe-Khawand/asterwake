@@ -1,6 +1,5 @@
 package dev.nxnative.android.settings;
 
-import dev.nxnative.android.Profile;
 
 import java.io.File;
 import java.util.ArrayList;

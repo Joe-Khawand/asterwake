@@ -1,8 +1,8 @@
 package dev.nxnative.android.updates;
 
 import dev.nxnative.android.BuildConfig;
-import dev.nxnative.android.Pack;
-import dev.nxnative.android.Profile;
+import dev.nxnative.android.library.Pack;
+import dev.nxnative.android.settings.Profile;
 import dev.nxnative.android.base.ExitNotice;
 import dev.nxnative.android.devices.ReadinessActivity;
 import dev.nxnative.android.formats.Nup;

@@ -1,5 +1,6 @@
-package dev.nxnative.android;
+package dev.nxnative.android.settings;
 
+import dev.nxnative.android.BuildConfig;
 import dev.nxnative.android.base.Words;
 import dev.nxnative.android.formats.Frontend;
 import dev.nxnative.android.formats.Streams;
@@ -884,7 +885,7 @@ public final class Profile {
      * its own platform byte (Super Mario Bros. Wonder - Nintendo Switch 2 Edition, 040015100B514001, is program 1 of 010015100B514000). Empty for none, and for a
      * title ID that is not a game's own program 0
      */
-    static List<Profile> otherPrograms(String titleId) {
+    public static List<Profile> otherPrograms(String titleId) {
         List<Profile> out = new ArrayList<>();
         long app;
         try { app = Long.parseUnsignedLong(titleId, 16); } catch (NumberFormatException e) { return out; }

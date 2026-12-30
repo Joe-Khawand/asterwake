@@ -1,6 +1,5 @@
 package dev.nxnative.android.settings;
 
-import dev.nxnative.android.Profile;
 import dev.nxnative.android.R;
 import dev.nxnative.android.base.Tx;
 
