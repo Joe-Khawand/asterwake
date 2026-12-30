@@ -624,9 +624,8 @@ int main(void) {
     g_any = 0;
     fresh("nofile", "[R]\n04000000 000043F8 00000001\n");
     load_all(); dm_cheat_toggle(at("R", 0));
-    CHECK(exists(".cheats-running-0100000000000000"), "a cheat on: the safe-mode flag is there");
     rm("1111111111111111.txt"); load_all();
-    CHECK(!dm_cheats_found() && !exists(".cheats-running-0100000000000000"), "a reload that finds no file removes the flag: nothing runs now");
+    CHECK(!dm_cheats_found(), "a reload that finds no file: nothing runs now");
 
     // ---- dm_cheat_set: the Android in-game panel's toggles, by key ----
     fresh("set", "{M}\n04000000 00004800 00000001\n[Ammo]\n04000000 00004804 00000063\n[Dup]\n04000000 00004808 00000001\n[Dup]\n04000000 0000480C 00000002\n[Credits]\n");

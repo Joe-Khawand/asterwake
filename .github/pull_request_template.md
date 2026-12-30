@@ -16,7 +16,7 @@
 
 ## Docs
 
-- [ ] The finding is in its game note or its `docs/reference/<subsystem>.md` entry, and `python3 dm/tools/docs_symptoms.py` was run (the symptom index)
-- [ ] A chain tool changed: `dmsh_chain.py --header` (and `vk_android_build.py --header`) was run and `dm/gfx/nvn/dmsh_chain.h` / `dmsh_chain_vk.h` are part of the change
+- [ ] I updated the relevant game note or shared reference and linked any new symptom from the index.
+- [ ] If a tool produces different output, I raised the matching version in `dm/versions.h` ([Versions](../android/SHADERS.md#versions)).
 - [ ] No game files, keys or data extracted from a game in the change or the attachments
-- [ ] Source only: no binaries, nothing under `dm/third_party/`, no change to `dmsh_chain.lock`; the branch starts from the current `android` ([CONTRIBUTING.md](../CONTRIBUTING.md))
+- [ ] This branch starts from the current `main` and contains no binaries or edits under `dm/third_party/` ([Contributing](../CONTRIBUTING.md)).

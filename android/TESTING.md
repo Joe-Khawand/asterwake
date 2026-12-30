@@ -1,8 +1,8 @@
 # Testing the launcher on a phone
 
-The first test: install the launcher, put Donkey Kong Bananza's game folder and its pack on the phone, start it, and send back the log. This build replays the game's clears and presents on Vulkan but not its draws, so a good run boots the game's CPU side and logs its NVN calls with a mostly black screen and the newest log lines over it. Do [Test 2](#test-2-graphics-self-test) first: it needs no game. [README.md](README.md) explains the pieces; [PORTING.md](PORTING.md) what is still a stub.
+Run the [graphics self-test](#test-2-graphics-self-test) first. Then check a game with a copy of a save. Use only the test app `dev.nxnative.android`. Connect a phone with USB debugging enabled.
 
-On the Mac, with the phone on USB and USB debugging on. `D` is the dump folder and `W` the pack's work folder:
+Set `D` to the folder containing your game dump. The examples use Donkey Kong Bananza.
 
 ```sh
 D=~/switch-dumps
@@ -11,13 +11,7 @@ W=$D/040074A01BF12000-work
 
 ## 1. Build what goes to the phone
 
-```sh
-$D/.venv-nxnative/bin/python scripts/pack_android.py $D/DonkeyKongBananza   # → $W/android-pack (about 60 MB); not needed when the phone prepares it (below)
-android/ondevice/build.sh $W/packer                                             # once: the app's packer (stage)
-cd android/app && ./gradlew -PnxPackStage=$W/packer/stage apk && cd ../..      # → android/app/out/nxnative-android.apk
-```
-
-Without a pack from the Mac, the app prepares one from the dump on the phone: copy only the dump (step 3 without `android-pack`), then in step 5 **Add game** finds no pack and offers **Prepare** (from a minute for a small game to over an hour for the heaviest, in the background, ONDEVICE.md). Kill it (`adb shell am force-stop dev.nxnative.android`) or restart the phone halfway: **Resume** on the main screen goes on from the shader it had reached.
+Follow [Build the Android app](../docs/development.md#build-the-android-app) through the Gradle step. The phone prepares the game.
 
 ## 2. Install the APK
 
@@ -29,18 +23,14 @@ Or copy the APK to the phone and open it from Files (allow installs from that ap
 
 ## 3. Copy the game folder and the pack
 
-The phone needs the same layout as the dump drive: the game folder and, beside it, `040074A01BF12000-work/android-pack`. Only the parts the host reads are needed: `base/exefs` (the launcher reads the title ID from `main.npdm`), the update and the DLC. The base RomFS (8.7 GB) can stay on the Mac. About 9.8 GB in all:
+Copy the complete dump, including the base game and any updates and add-ons. For a first Prepare, leave the pack out.
 
 ```sh
-adb shell mkdir -p /sdcard/SW2/DonkeyKongBananza/base /sdcard/SW2/DonkeyKongBananza/updates /sdcard/SW2/040074A01BF12000-work
-adb push $D/DonkeyKongBananza/base/exefs           /sdcard/SW2/DonkeyKongBananza/base/
-adb push $D/DonkeyKongBananza/updates/458752       /sdcard/SW2/DonkeyKongBananza/updates/
-adb push $D/DonkeyKongBananza/dlc                  /sdcard/SW2/DonkeyKongBananza/
-adb push $W/android-pack                           /sdcard/SW2/040074A01BF12000-work/
-adb shell ls /sdcard/SW2/DonkeyKongBananza/updates/458752/romfs /sdcard/SW2/040074A01BF12000-work/android-pack/pack.tsv
+adb shell mkdir -p /sdcard/SW2
+adb push "$D/DonkeyKongBananza" /sdcard/SW2/
 ```
 
-Without adb: copy the same folders over USB file transfer (MTP) into a folder `SW2` at the top of the phone's storage. After a new pack, copy `android-pack` again; the game folder stays.
+If testing a local pack, copy `$W/android-pack` to `/sdcard/SW2/040074A01BF12000-work/android-pack`. Otherwise select **Prepare** when prompted. A stopped job can be resumed from Home.
 
 ## 4. All files access
 
@@ -58,7 +48,7 @@ The launcher's adb commands in this guide (`--es game`, `add_game`, `save`, `run
 
 ## 5. Add the game
 
-Tap **Add game**, open `SW2`, then `DonkeyKongBananza`, and tap **Use this folder** (allow access when asked). The launcher finds the pack in `SW2/040074A01BF12000-work/android-pack` (or any `<title ID>-work/<name>/` with a `pack.tsv` in the game's folder or up to three folders above it, `PackFind`) and lists "Donkey Kong Bananza (040074A01BF12000)" with no question when the pack fits (the dump's game build, this APK's shader library, or an older library the automatic shader update brings current). Without one it offers **Prepare** (above), **Use an existing pack…** or **Import pack…**. Picking `SW2` itself adds every game in it (each `.nup` and dump subfolder) and says in one message what was added, what this app cannot run and what needs Prepare.
+Tap **Add game** and select the dump under `SW2/DonkeyKongBananza`. Check the selected version and wait for preparation. Use [a test save](#saves).
 
 With adb, adding and starting it in one step:
 
@@ -70,13 +60,13 @@ adb shell am start -n dev.nxnative.android/.MainActivity --es add_game /sdcard/S
 
 ## 6. Start it and watch the log
 
-Start the log on the Mac first, then tap the game:
+Start logcat before tapping **Play**.
 
 ```sh
 adb logcat -c && adb logcat -v time nxnative:V DEBUG:V libc:V '*:S' | tee nxnative-logcat.txt
 ```
 
-The screen stays black with the last log lines at the bottom. Give it a minute: the stages below come within seconds of each other on the Mac. Back asks whether to stop the game; stopping ends the game's process and the launcher stays.
+Check that the game reaches its frame loop and draws the expected picture. Record the first error if it stays black. Stop the game from the in-game panel.
 
 **On-screen controls.** With no gamepad connected, a semi-transparent Pro Controller is drawn over the game: the left stick high and the D-pad low on the left, A / B / X / Y high and the right stick (the camera) low on the right, ZL / L and R / ZR in the top corners with − and + next to them, and small L3 / R3 (stick clicks) beside the sticks. They sit in the black bars beside the 16:9 picture as far as they fit. Several fingers work at once; each press gives a short tick (when the phone's touch vibration is on). A touch that starts on a control drives only the control; touches elsewhere in the picture are the game's touchscreen. The small round button at the top centre hides or shows them (crossed out while hidden); hold it for the settings: opacity, size and the tick, kept for the next run. They hide by themselves when a gamepad connects and come back when the last one goes. The log says `[nxlaunch] on-screen controls: 15 in a 2420x1080 view …` and `[dm] input: on-screen controls: 15, the launcher's layout`.
 
@@ -101,32 +91,21 @@ Each line below starts with `[nxlaunch]` (the launcher) or `[dm]` (the host). Th
 | Stage | Line | It means |
 |---|---|---|
 | 1 Launcher | `[nxlaunch] env DM_ROMFS=/storage/emulated/0/SW2/DonkeyKongBananza/updates/458752/romfs` and the other `env` / `arg` lines; `hooks: window yes, input yes, lifecycle yes` | the game process started and passed the folders |
-| 2 Host started | `[nxlaunch] nxhost_main starts on its own thread (8 MiB stack)`, then `[dm] build: commit …, shader chain …, profile 040074A01BF12000` | `libnxhost_<title ID>.so` loaded and its crash handlers are in place behind ART's |
+| 2 Host started | `[nxlaunch] nxhost_main starts on its own thread (8 MiB stack)`, then `[dm] build: commit …, shaders version …, profile 040074A01BF12000` | `libnxhost_<title ID>.so` loaded and its crash handlers are in place behind ART's |
 | 3 Thread slots | `[dm] thread slots: tpidr_el0 + 0x10 → K18 +0 KTLS +8 KTLR +0x10 KGATE +0x18` | the host's slot block sits in Bionic's `TLS_SLOT_APP`; `FATAL … TLS_SLOT_APP … another library uses the slot` or `thread slot layout mismatch` stops here |
 | 4 Loader done | `[dm] main: gates … keys 0/1/2/3`, `[dm] sdk: gates …`, `[dm] main: base 0x… size …`, `reloc …`, `force: … entries hit`, `[dm] sdk: NintendoSDK nnSdk-…`, `[dm] stubs=…` | both modules mapped, relocated and their code made executable; `FATAL open …` names a file missing from the pack |
 | 5 First guest code and SVCs | `[dm] >>> nnosInitialize`, then `[dm] guest AS 0x4000000000 +0x270000000  heap … alias … stack …` | the game's own code runs and its first memory SVC reserved the 9.75 GiB guest block at the expected address (`guest block: … was taken, reserved at …` is fine; `[RED] guest block` is not) |
 | 6 SDK start-up | `[dm] >>> nninitInitializeSdkModule`, `[dm] >>> nninitStartup`, `[dm] >>> nnMain` | the SDK initialised and the game's `nnMain` runs: guest threads, the heap and file reads from the RomFS work |
 | 7 First NVN call | `[dm] [nvn] device API …` | the game asked for NVN and initialises its device |
-| 8 NVN up to the first frame | `[dm] [nvn] init 0: … functions … calls \| …`, then more `[dm] [nvn] frame …` lines (each early frame, then every 300th) | the game's NVN calls up to its first present, and its frame loop runs (the presents reach the stubs) |
+| 8 NVN up to the first frame | `[dm] [nvn] init 0: … functions … calls \| …`, then more `[dm] [nvn] frame …` lines (each early frame, then every 300th) | the game's NVN calls up to its first present, and its frame loop runs |
 
-Expected on the way, not failures: `[RED] vk: draw not yet on Vulkan` and the other `[RED] vk:` lines for what the replay does not do yet ([PORTING.md](PORTING.md#stubs-in-this-build)), `[RED] … not yet on Android` lines for the remaining stubs, and `UNIMPL …` lines for SDK calls the host stubs, which also appear on the Mac.
+Inspect `[RED]` and `UNIMPL` lines. Compare them with a working run on the same driver.
 
 A crash prints `[dm] CRASH sig=… pc=… lr=…` with module offsets (`main+0x…`), the registers, a backtrace, a stack scan and a dump of every thread, and then the phone's own report in logcat (`F libc : Fatal signal …`, `F DEBUG : backtrace:`). `FATAL …` is the host stopping on purpose with its reason.
 
 ## Saves
 
 A game's save is in the app's own storage (`AppStorage`): `/sdcard/Android/data/<app>/files/saves/<title ID>/`, its device save `saves/<title ID>_device/` beside it. Each app (test `dev.nxnative.android`, play `dev.nxnative.android.play`, release `dev.asterwake.android`) has its own. A save folder picked in the game's ⋯ › Folders is used as it is instead. Android deletes the app's storage with the app; the manifest's `hasFragileUserData` makes uninstalling ask whether to keep it. **Back up saves** writes to shared storage (`/sdcard/Switch2/save-backups/<title ID>/`, below), which an uninstall never touches.
-
-Up to 0.1.0 the default was on shared storage, beside the game (the folder holding the game folder or the `.nup`, `/sdcard/Switch2`):
-
-| App | Old default save folder |
-|---|---|
-| play and release | `/sdcard/Switch2/saves/<title ID>/` |
-| test | `/sdcard/Switch2/saves-test/<title ID>/` |
-
-**The one-time copy** (`SaveMigrate`, `GameActivity.defaultSave`) runs on a game start with no folder picked. For an empty app save the launcher looks first beside the game, then in the first versions' private `files/save/<title ID>`. Folders, **Back up** and **Restore** use that same choice. A journal counts even if the live folder looks empty. The game takes the lock and finishes recovery there before using the save. The next start can copy it. Only a game with no save in any account or the device folder can take the seed at `/sdcard/Switch2/save-seed/<title ID>/`.
-
-With both saves locked, the launcher copies the device, other users (`_user_<32 hex digits>`) and main into `saves/.<title ID>.migrate/`. It checks paths, sizes and SHA-256 hashes, scans the source again, then renames each part into place, main last. The old folders stay where they are. A failed copy plays the old save for this start. The source and hashes in `.<title ID>.migrate.manifest.tsv` identify a stopped copy even with an earlier `save_migrated@<title ID>` preference. A matching part stays in place. A changed app save wins. If the original is unavailable and only part of its copy is present, the launcher stops the start and keeps the record for a retry. The launcher records the completed copy in preferences before removing the manifest. Earlier launchers ignore that manifest and can miss a pending private save while its folder looks empty.
 
 If the app cannot create the save folder it tries the private one under its lock. A folder already there that the app cannot list or write stops the start with a message naming it (`GameFile.saveLocked`). Check the chosen path and copy result in the log's `[nxlaunch] save:` line.
 
@@ -136,9 +115,9 @@ Each game has its own save folder, `DM_TEMP` (`files/temp/<title ID>`: pipeline 
 
 ### Packs in app storage
 
-Prepare writes a new pack into the app's `files/packs/<title ID>/` (the job's working files stay in `<dump>/../<title ID>-work/ondevice`). A game's pack is looked for in the folder picked in Folders, then in `files/packs/<title ID>`, then beside the game (`<title ID>-work/android-pack`, `Pack.find`), then in `<title ID>-work/<any name>` and `android-pack` of the game's folder and up to three folders above it (`PackFind`; the first that fits, else the first an automatic shader update brings current; never one of another game build): packs from earlier versions or a Mac keep working and are updated in place (restamp, shader updates), never copied. Tests: `python3 dm/tools/tests/test_android_packfind.py` (the finder and the folder scan).
+Prepare normally writes the pack under `files/packs/<title ID>/`. Check the location in **Folders** before replacing a test pack. A pack can also live beside a dump under `<title ID>-work/android-pack`.
 
-A game's page (tap its tile) has **Export pack…** and **Import pack…** (`PackUi`, `PackZip`). Export writes the pack as one stored zip, `banana-pack-<title ID>-<version>.zip`, into a picked folder (`<name>.partial`, read back entry by entry against the pack's files, then renamed; a name taken gets `-2`). Import takes such a zip (pack.tsv at its root or in its one top folder) or a pack folder: its title must have a profile in this APK and be the sheet's game; it is unpacked into `files/packs/<title ID>.partial` (an entry named outside it, `..`, an absolute path or a backslash, refuses the whole zip before anything is written), checked (`Pack.read`, finished code, a shader library of some version, `PackCheck.blocking` against the game folder), and only then swapped in: the pack that was there is kept as `<title ID>.replaced` until the new one has its name (a stop between the renames is put back by `PackZip.recover`). The card then uses it; a picked pack folder is let go (kept on the storage). An older library goes through the usual restamp or shader update. Both refuse while the game runs.
+From a game's page, **Export pack…** writes `banana-pack-<title ID>-<version>.zip`. **Import pack…** accepts a zip or a pack folder. `PackZip` checks the code before replacing the installed pack and keeps the old folder until the replacement is in place. A code-only pack can use the shader layer or **Prepare shaders**. See [shader updates](SHADERS.md#delta-updates) for an older library. Stop the game before either operation.
 
 Without the pickers (test app only): `adb shell am start -n dev.nxnative.android/.MainActivity --es pack_title <title ID> [--es pack_game <game folder or .nup>] --es pack_export <folder>` (or `--es pack_import <zip or pack folder>`) runs the same for the listed game of that path (else the first of that title). Tests: `python3 dm/tools/tests/test_android_packzip.py` (round trip, zip slip, wrong titles, damaged packs, the swap).
 
@@ -150,7 +129,7 @@ A game's page (tap its tile) has **Back up saves**, **Restore saves** and **Impo
 - A first-user restore must include the device save if the game has one. An older account-only backup for a second user leaves the shared device save alone. A supplied empty device folder clears it.
 - **Back up**: the save (both parts) is copied into `.partial-<name>/`, each file synced; the copy is compared with the save file by file (path, size, SHA-256) and the save is scanned again (a save that changed during the copy fails); the manifest is written, then the folder gets its name. Cleanup runs after the new backup has its name. For leftovers older than a day, a `.partial-*` folder that matches the manifest beside it (stopped just before its rename) gets its name; other `.partial-*` folders and manifests without their folder are removed (never a finished backup). The save is only read.
 - **Restore / Import** refuses the save itself, an overlapping folder and the save's working folders. It verifies any source manifest, makes and checks a `<time>-before-restore` backup of existing data and checks each staged `<part>.restore`. An import can supply `<folder>_device` beside its main folder. Before publication of the synced `.restore-set` the old save stays intact. Afterwards a game start, backup or restore completes every listed part under the game lock. Stage 1 removes obsolete entries while the set still guarantees that no file has moved out of a copy. An empty copy here is intentional. Only when every target has its usual `.pend2` does the set go. Stage 2 moves the files into place with atomic renames. The final comparison ignores case on shared storage.
-- **Compatibility.** Account-only sets stay beside the account. A pair uses the game's set and names one account and the shared device. New sets begin with the row count to distinguish one complete row from a truncated 1.3.4 pair. The preceding launcher skips the count. It refuses a `clear<TAB>count` header or a pair naming a second user and leaves that set for this version. Older uncounted sets and per-user device journals finish at the paths they recorded. Once an earlier launcher removed its set, an empty copy with only a `.pend1` could mean a requested clear or a finished move. Both readers keep any live files in that case. The launcher handles sets before mounting. The host's per-part filenames and marker contents are unchanged.
+
 - **The journal's rules** are the same in the launcher (`SaveStore.recover`) and the host (`plat_swap_recover`, at each mount): a legacy `<save>.old` comes back when the save is missing and stays untouched when it is there; an empty marker is dropped and the next one looked at; a marker naming anything but `<save>.new`, `<save>.re` or `<save>.restore` (same folder, by real path) is refused, and so is `.pend1` whose folder is gone (stage 1 would empty the save): the save and the marker are left as they are, the host logs `[RED] save swap journal …`, and the launcher refuses the start with the reason (move the marker away to use the save). Stage 2 runs only once `.pend1` is deleted and the folder synced (also when recovery finds both markers), so a second stop can never leave `.pend1` beside an emptied copy; such a `.pend1` from older builds (its folder holds no files while the save does) is dropped with its empty folder, the save staying as it is.
 - Tests: `python3 dm/tools/tests/test_android_saves.py` runs `SaveStore`, `SaveMigrate` and `Profile` on the Mac's JVM (`android/app/src/jvmtest`): the one-time copy (copied and checked, never over an app save, the old folder unchanged, a failed copy leaving no save to play from and copied whole at the next start, an old save with a journal or in use left alone), backups (main and device), restores with their automatic backup, a damaged backup refused, swaps stopped after the set file, after `.pend1` and inside stage 2, each journal rule, the lock held by another process, refused sources, stale leftovers, canonical paths and the case-insensitive check; and it compiles the host's journal code from `plat_android.c` for the Mac and recovers the same stopped states with both, which must leave the same files.
 - `python3 dm/tools/tests/test_android_save_stops.py` halts the JVM after each file change and starts a new one on the same folders. It checks the live files, saved backups and migration result. Run individual groups such as `SaveStops.test_copy` by adding the group name to the command.
@@ -162,7 +141,7 @@ Press Home with the game running, wait, open it again: the log has `[lifecycle] 
 
 ## Diagnostic switches
 
-A file `env.txt` in the app's folder adds `KEY=VALUE` lines to the host's environment for the next run, as `Documents/env.txt` does on the iPhone. For example:
+The test app reads `KEY=VALUE` lines from `env.txt` at startup. Save any existing file before testing and put it back afterwards. For a clean test app, use the first command to enable diagnostics and the second after the run.
 
 ```sh
 adb shell 'f=/sdcard/Android/data/dev.nxnative.android/files/env.txt; printf "DM_SVC=1\nDM_THR=1\nDM_WATCH_STALL=20\n" > $f; chmod 666 $f'
@@ -199,43 +178,22 @@ Start the app again, open the game's file and prepare it. This version gets a pa
 
 A graphics test that boots the game and plays into the first level takes 1–3 minutes. Instead: capture one level frame once, then replay it on the phone without the game, as often as needed, in about half a minute a run (a tenth of a second of it the frame itself). The replay runs the current build's NVN → Vulkan replay (`dm/gfx/vk_android`) on the frame's recorded commands, pool memory and textures, and reports the CPU recording time, the GPU time and the picture.
 
-- **Capture** (in the game, `vka_capture.c`): `DM_NVN_CAPTURE=@<seconds>:1:<path>` in `env.txt` captures the first frame that starts after that many seconds of the run (`<frame>:1:<path>` a frame number, as on the Mac: [docs/development.md](../docs/development.md#frame-capture-and-replay)). It writes the file (about 3.2 GB for the tunnel: 2.65 GB of pool memory, 490 MB of render targets and other GPU-only images, the frame's 4 submissions) and `<path>.live.png`, the presented image; the run goes on afterwards. Captures are game data: they stay in `/sdcard/Switch2/040074A01BF12000-work/captures/` (or the work folder on the Mac), never in the repository.
-- **Replay** (`nxreplay`, `vka_replay.c`): an executable run from `adb shell` as the shell user, with `libnxhost.so` beside it in `/data/local/tmp/nxreplay` (no APK install; the app is not touched). It reads the capture and the pack's shader library from `/sdcard`, keeps its own pipeline cache beside it (seeded once from the app's), and writes PNGs beside the capture.
-
-Hold the phone lock (`android/HANDOFF.md`) for both: the capture runs the game, the replay uses the GPU and 6 GB of memory.
+- In the game, set `DM_NVN_CAPTURE=@<seconds>:1:<path>` or `DM_NVN_CAPTURE=<frame>:1:<path>` to record one frame. Allow several GB of free space. Keep the capture and its live image outside the repository.
+- The standalone `nxreplay` program needs access to the capture and the same shader library. If the game used private storage, supply a readable copy with `DM_VK_SHLIB`.
 
 ### Capturing a level frame
 
-A fresh copy of the seed save (a save at the first level: [Saves](#saves)), given to the run as its own save folder, reaches the mining tunnel with A pressed every 2 s; at 100 s the camera is in the tunnel:
-
-```sh
-a() { adb "$@"; }
-F=/sdcard/Android/data/dev.nxnative.android/files/env.txt
-S=/sdcard/Switch2/saves-run-$(date +%m%d%H%M); a shell cp -r /sdcard/Switch2/save-seed/040074A01BF12000 $S   # a fresh level-1 save of its own
-K=$(python3 -c "print(','.join('%d:A'%t for t in range(15,90,2)))")
-a shell "printf 'DM_WATCH_STALL=25\nDM_KEYS=$K\nDM_NVN_CAPTURE=@100:1:/storage/emulated/0/Switch2/040074A01BF12000-work/captures/tunnel.nvncap\n' > $F"
-a shell am start --user 0 -n dev.nxnative.android/.MainActivity --es game /storage/emulated/0/Switch2/DonkeyKongBananza --es save $S --ez run true
-# about 2 minutes; the game log (files/logs/, newest) ends the capture with
-#   [dm] DM_NVN_CAPTURE: frame 2673: 4 submits, 1052 segments, 2147 regions, … 3170.6 MB in 15969 ms → …/tunnel.nvncap; live digest 0640c5… (2880x1620 VkFormat 37)
-a shell am force-stop --user 0 dev.nxnative.android
-a shell "printf 'DM_WATCH_STALL=25\n' > $F"                          # restore env.txt
-```
-
-The capture takes about 16 s inside the frame (each step waits for the GPU and writes the pool bytes); the game then carries on. `[RED] DM_NVN_CAPTURE` lines say what was not captured. Registered textures whose storage is in no live pool (133 in the tunnel: their pools were finalized while they stayed registered) are written without storage; their images' content is captured by serial. A capture only replays on a build with the same record layout (`nvn_obj.h`) and, for each program, a shader library with the same binding records; otherwise the replayer stops with a `[RED] nxreplay:` line that says to capture again.
+Create a writable directory on shared storage. For example, use `DM_NVN_CAPTURE=@100:1:/sdcard/SW2/tunnel.nvncap` in the test app's `env.txt`. Start the game, reach the scene and wait for the capture completion line. Stop the game and restore the settings before replaying.
 
 ### Replaying it
 
-`dm/tools/android_replay.py` builds the replayer (CMake with the NDK, into the work folder's `replay-agent/build`; `--build <dir>` for another), pushes it and runs it:
+Build [nxreplay](PORTING.md) for the same title. Set `BUILD` to that build directory.
 
 ```sh
-python3 dm/tools/android_replay.py build            # libnxhost.so + nxreplay (about 1 min the first time, seconds after a change)
-python3 dm/tools/android_replay.py push             # → /data/local/tmp/nxreplay
-python3 dm/tools/android_replay.py run tunnel.nvncap --warm 3
-python3 dm/tools/android_replay.py --env DM_VK_NANSCAN=1 run tunnel.nvncap --warm 2   # a switch for the replay (the live run's DM_* switches apply too)
-python3 dm/tools/android_replay.py pull out/        # the PNGs beside the captures
+adb shell mkdir -p /data/local/tmp/nxreplay
+adb push "$BUILD/nxreplay" "$BUILD/libnxhost.so" /data/local/tmp/nxreplay/
+adb shell 'cd /data/local/tmp/nxreplay && chmod +x nxreplay && LD_LIBRARY_PATH=. ./nxreplay /sdcard/SW2/tunnel.nvncap --warm 3'
 ```
-
-A capture name without a `/` is looked up in the captures folder. By hand: `adb shell 'cd /data/local/tmp/nxreplay && LD_LIBRARY_PATH=. ./nxreplay /sdcard/Switch2/040074A01BF12000-work/captures/tunnel.nvncap --warm 3'`. Options:
 
 | Option | What |
 |---|---|
@@ -252,31 +210,11 @@ A capture name without a `/` is looked up in the captures folder. By hand: `adb 
 | `--sync` | wait for the GPU after every submission (the default waits only where the capture took new state in between) |
 | `--out <dir>`, `--no-flip` | another folder for the PNGs; no vertical flip for a lower-left origin |
 
-What it prints (the tunnel capture, `android-replay` at the time of writing):
-
-```
-loaded in 9434 ms: 2147 regions (2650 MB, 0 not at their live address), 2070 pools, 1 textures, 190 programs, 2 descriptor pools, 4 submits; 2727 CPU-written textures marked
-replay 1: submits CPU 203.97 ms (recording, 4 submits), GPU 80.56 ms, wall 345.05 ms to the last fence; 7458 draws (0 skipped), 10 dispatches, 86 render passes, 0 pipelines made; before the frame: 4627.4 ms applying the captured state (4490 images filled), 866.1 ms preparing
-replay 2: submits CPU 59.24 ms (recording, 4 submits), GPU 20.99 ms, wall 123.48 ms to the last fence; …
-replay 3: submits CPU 45.15 ms (recording, 4 submits), GPU 22.67 ms, wall 96.50 ms to the last fence; …
-best of the warm replays: submits CPU 45.15 ms, GPU 20.99 ms, wall 96.50 ms
-```
-
-- **submits CPU**: the time in `mtl_sub_begin` … `mtl_sub_commit` for the frame's submissions (recording the Vulkan commands: the number the perf work moves); **GPU**: the frame's GPU time from the submissions' timestamps (`mtl_gpu_ms`); **wall**: from the first submission to the last fence.
-- Replay 1 pays for the first use of everything (images made, modules, the bindless tables) and is not a timing; replays 2 and later are. "before the frame" (state applied, images filled, the first submission's texture uploads) is outside the timings.
-- A whole run with `--warm 3` takes about 30 s: 9 s loading the capture (the file is in the page cache after the first run), 5 s for replay 1's state and about 3 s for each later one.
-- The digest line compares the presented image with the live one, pixel by pixel, and names the PNG. Exit status 0 = the same picture (within `--max-pixels`), 1 = different, 2 = cannot replay (`[RED] nxreplay:` says why).
-- With `--check-pools`, a pool mismatch also returns 1, even if the image matches. Missing comparison data returns 2. CPU stores can change the hashes. Run this check separately from timings. See [GPU memory in Android frame replay](../docs/reference/memory.md#gpu-memory-in-android-frame-replay).
-
-**Known (open):** the replays do not equal the live frame. Replay 1's picture is far off (most of the scene black with white-edged blobs, 4.6 M pixels differ); replays 2 and later are close to the live picture (the same scene, characters' poses slightly different, 1.1 M pixels differ) and equal to each other bit for bit. After replay 1 about 520 MB of pool memory (130,000 4 KiB blocks) were written by the replay where the live frame left them unchanged; replays 2 and 3 each write about 300 MB that way. So some GPU writes of the replay land where the live run's do not, or state the frame reads from before it (a previous frame's GPU output) is not all captured; this is the next thing to find, with `--dump` of the frame's targets and the pool comparison line. Until then use replays 2 and later: their timing is the frame's, and their picture shows the same NaN blobs as the game.
-
-For a wrong compute result, `--env DM_VK_DISPATCH_LOG=1` logs each dispatch of the frame (its index, shader key, groups, workgroup size, shared memory, flags) and `DM_VK_DISPATCH_SKIP=<from>[,<to>]` records those dispatches without running them; with `--dump-gpu` that shows which dispatch writes a picture.
-
-For the NaN hunt (`DM_VK_NANSCAN`): `--env DM_VK_NANSCAN=1` (or 2) on the replay logs the first pass writing NaN / Inf texels as in the game, in seconds per try instead of a level load.
+The first replay includes pipeline creation. Compare later runs and check the image against the live capture. With `--check-pools`, mismatched pool hashes also count as a failure.
 
 ## Fast test runs
 
-For an agent's test run that only has to reach the first level, one line in `env.txt` does it as fast as the game allows:
+For a test run to the first level, save any existing `env.txt` before replacing it with these two settings.
 
 ```sh
 adb shell 'f=/sdcard/Android/data/dev.nxnative.android/files/env.txt; printf "DM_WATCH_STALL=25\nDM_FASTBOOT=1\n" > $f; chmod 666 $f'
@@ -288,31 +226,29 @@ adb shell 'f=/sdcard/Android/data/dev.nxnative.android/files/env.txt; printf "DM
 - `DM_MARK_DRAWS=3000`: once 5 frames in a row have 3,000 draws or more (the title has 63, the loading screen 6-9, the first level 5,500 and more), the log says `[mark] frame <n>: <draws> draws (…), <s> s from process start, wall clock <epoch>`. Wait for that line instead of a fixed time: `adb shell grep -a -m1 '\[mark\]' <newest log>`.
 - `DM_MARK_KEYS_STOP=1`: no presses after the mark, so the level is not played by the script.
 
-Start from a fresh copy of the seed save ([Saves](#saves)). Measured on the PNM-N49 (2026-11-02, `am start` to the mark): 49.2 s with `DM_KEYS=15:A*38/2`, 44.7, 49.3 and 50.4 s with `DM_FASTBOOT=1`. The presses take about 3 s off the time from the first present to the level load (23.2 s → 20.2-20.5 s); the run-to-run spread of the rest is as large. What is left is the game's ([the game's note](../dm/games/040074A01BF12000/README.md#boot-android)): the first present 6-9 s after start, the autosave notice before the title (about 15 s, takes no input), the title and the save's menus (about 4 s) and the level load (18-21 s, 0 new pipelines; `DM_FS=1`'s `[fs]` lines put the host's open and read time at about 3 s of it)
-
 ## Live control
 
 For unattended runs put `DM_UNATTENDED=1` in the test environment before launch, including idle routes and scripts that send presses through `ctl.txt`. This keeps game errors in the log without waiting for someone to close a dialog. The live settings panel also uses `DM_CTL`, so that alone leaves dialogs enabled. Nonempty `DM_KEYS` still suppresses them. Leave `DM_TEST_WINDOW` unset unless testing the windows themselves.
 
-While the game runs, an agent can change the replay's switches, take screenshots and read frame statistics without restarting it: the launcher sets `DM_CTL=<app files>/ctl.txt` (`/sdcard/Android/data/dev.nxnative.android/files/ctl.txt`), the host reads each line appended to it within 100 ms (`dm/host/hle_hid.c`, the Mac's `DM_CTL`; on Android it starts at the file's end, so an old run's lines are not replayed), and `android/tools/nxctl.sh` appends a line with adb and prints the log lines that answer it (`[vk] ctl: …`):
+The launcher sets `DM_CTL` to the test app's `files/ctl.txt`. The host reads new lines while the game runs. From the checkout root use `android/tools/nxctl.sh` to append a command and see its response.
 
 ```sh
-android/tools/nxctl.sh env DM_VK_DRAW=0          # draws off from the next frame; env DM_VK_DRAW= clears it again
-android/tools/nxctl.sh capture 30                # one line per frame: ms, draws, passes, barriers, clears / copies, submissions, recording ms, GPU ms
-android/tools/nxctl.sh screenshot shot.png       # the next game frame (the window texture, before the present scales it) → ./shot.png
-android/tools/nxctl.sh stats                     # the last 60 frames' averages, fps, placed memory, the switches set live
-android/tools/nxctl.sh switches pool            # every switch of a group (or all; "log", "tmp"): value now, default, kind (dm/gfx/vk_android/vka_switches.h)
-android/tools/nxctl.sh logs pool on             # log group pool on: its always-on lines and its log switches ("off" again; "all"; "logs" lists the groups)
-android/tools/nxctl.sh fps 30                    # the frame rate cap, as the in-game panel sets it (0 = the game's own)
-android/tools/nxctl.sh A~0.2                     # any other DM_CTL line: a press, dump, ...
-android/tools/nxctl.sh log 40                    # the run's last log lines (nothing sent)
+sh android/tools/nxctl.sh env DM_VK_DRAW=0          # draws off from the next frame; env DM_VK_DRAW= clears it again
+sh android/tools/nxctl.sh capture 30                # one line per frame: ms, draws, passes, barriers, clears / copies, submissions, recording ms, GPU ms
+sh android/tools/nxctl.sh screenshot shot.png       # the next game frame (the window texture, before the present scales it) → ./shot.png
+sh android/tools/nxctl.sh stats                     # the last 60 frames' averages, fps, placed memory, the switches set live
+sh android/tools/nxctl.sh switches pool            # every switch of a group (or all; "log", "tmp"): value now, default, kind (dm/gfx/vk_android/vka_switches.h)
+sh android/tools/nxctl.sh logs pool on             # log group pool on: its always-on lines and its log switches ("off" again; "all"; "logs" lists the groups)
+sh android/tools/nxctl.sh fps 30                    # the frame rate cap, as the in-game panel sets it (0 = the game's own)
+sh android/tools/nxctl.sh A~0.2                     # any other DM_CTL line: a press, dump, ...
+sh android/tools/nxctl.sh log 40                    # the run's last log lines (nothing sent)
 ```
 
 Each `capture` frame reports the combined count of skipped draws and compute dispatches. When work is skipped, a separate `ctl: skips frame` line groups it by operation and cause. `compiling` means the pipeline was still being built. `no-pipeline` means no pipeline was available and no asynchronous build was reported. `other` includes deliberate filtering. Counters are sampled at frame boundaries, so a replay worker that falls behind can move a skip to the next interval. Keep detailed GPU profiling separate from timing comparisons because it adds stalls.
 
 `NX_SERIAL` picks the phone (default: adb's, `ANDROID_SERIAL` or the only phone), `NX_PKG` the app (default the test app `dev.nxnative.android`). Without the script: `adb shell 'f=/sdcard/Android/data/dev.nxnative.android/files/ctl.txt; echo "env DM_VK_STATS=0" >> $f; chmod 666 $f'` (the `chmod` as for `env.txt`). `DM_CTL=` in `env.txt` turns the reader off.
 
-An `env KEY=VALUE` line is queued and applied at the next frame boundary: the first submission after the next present, under the host's submit lock, so no submission is half recorded with the old value. It sets the value for the replay's switches and in the process environment (host switches read at use see it too), then bumps a generation counter: each switch read through `VKA_ENV` (`dm/gfx/vk_android/vka.h`) is read again at its next use. A default run on Android writes only errors (`[RED]`, FATAL, crashes) and the lines the launcher reads: every other line belongs to a log group (`dm/host/dm.h` "Log groups") that is off until `DM_LOG=<group>[,...]` or `all` (env.txt, read at start) or `nxctl.sh logs <group> on` turns it on; lines behind their own switch (`DM_VK_TEX_PEEK`, ...) print when that switch is set. The launcher's own info lines in logcat follow `DM_LOG=launch`. On the Mac every group is on.
+An `env KEY=VALUE` line is queued and applied at the next frame boundary: the first submission after the next present, under the host's submit lock, so no submission is half recorded with the old value. It sets the value for the replay's switches and in the process environment (host switches read at use see it too), then bumps a generation counter: each switch read through `VKA_ENV` (`dm/gfx/vk_android/vka.h`) is read again at its next use. A default run on Android writes only errors (`[RED]`, FATAL, crashes) and the lines the launcher reads: every other line belongs to a log group (`dm/host/dm.h` "Log groups") that is off until `DM_LOG=<group>[,...]` or `all` (env.txt, read at start) or `nxctl.sh logs <group> on` turns it on; lines behind their own switch (`DM_VK_TEX_PEEK`, ...) print when that switch is set. The launcher's own info lines in logcat follow `DM_LOG=launch`.
 
 The log line says which kind the switch is (its line in `dm/gfx/vk_android/vka_switches.h`, the table of every switch the replay reads; `nxctl.sh switches` lists them with their values now); for example:
 
@@ -325,53 +261,11 @@ A new `DM_VK_*` switch is live when it is read with `VKA_ENV("DM_VK_…", defaul
 
 The frame capture counts guest dispatches. The detailed GPU profile also counts the renderer's own GSR2, FSR 1, FSR 3 and scaling compute steps. Their labels start with `host`. Only guest keys appear in the compute shader breakdown.
 
-GPU time and the frame's timeline, live: `nxctl.sh env DM_VK_GPUPROF=50` times one frame in 50 step by step (GPU timestamps between the full barriers: `gpu prof:` lines with the frame's GPU time by kind and the costliest steps, `DM_VK_GPUPROF_LIST=1` every step; it slows the frame a little, so do not judge the frame rate with it on); `env DM_VK_SYNCLOG=200` logs the next 200 waits of the game together with each submission's recording and queueing times, its timestamp reports and when they were written (`sync …` lines, one clock in ms). `DM_VK_GPU_FLOOR` (default 100) and `DM_VK_CHUNK_PASS` (default 600) are the GPU clock floor and the pass splits ([rendering.md](../docs/reference/rendering.md#gpu-end-held-back-by-recording-and-a-clocked-down-gpu-on-the-vulkan-replay)); in `nxreplay` the floor also keeps the GPU timings steady from replay to replay (`--env DM_VK_GPU_FLOOR=100`). `DM_VK_ENC=0` records the Vulkan commands on the replay thread itself instead of the command encoder thread ([rendering.md](../docs/reference/rendering.md#recording-held-back-by-the-drivers-command-recording-on-the-vulkan-replay)); in `nxreplay` use `--env DM_VK_WORKER=0` for the recording time (with the worker, `submits CPU` is only the hand-over).
-
-### Scripted runs
-
-`android/tools/nxrun -t <title id> [-e KEY=VALUE]… [-a '<control line>']… [-s '<steps>'] [-o <folder>] <game>` starts a game with extra switches (into its `env-<title id>.txt`, put back once the game has read it, with `DM_FASTBOOT=1`), waits for the `[mark]` line, answers the readiness check's "Ready, with limits" notice, then plays live control lines one step at a time (`-s 'RLeft~0.35 RLeft~0.35'`) and checks each step for a GPU hang (`fence … not reached`) or a crash, or saves a screenshot of the game frame. It prints OK, `HANG after step n`, `CRASH after step n` or NOSTART, so a camera sweep that froze the GPU at one spot became a 50-second repeatable test.
+Run `sh android/tools/nxctl.sh env DM_VK_GPUPROF=50` to time one frame in 50. Look for `gpu prof:` lines. For a timeline of the next 200 waits, use `sh android/tools/nxctl.sh env DM_VK_SYNCLOG=200`. For standalone replay, set variables in the shell that starts the executable, for example `DM_VK_WORKER=0 LD_LIBRARY_PATH=. ./nxreplay /sdcard/SW2/tunnel.nvncap`. This includes recording time in the submitting thread's CPU time.
 
 ### Cold and warm playability runs
 
-Use a ready-to-play card in the test app or an isolated `-PnxApp` test build. Finish or pause any pack or GPU preparation jobs first. Keep the device awake and leave the test app and its settings alone during measurement. For a title with an idle demo, let the game run without scripted input.
-
-```sh
-python3 scripts/bench_android.py run --title "$TITLE_ID" \
-    --device-run idle-01 --out "$WORK/idle-01" --empty-save \
-    --from-first-frame --seconds 120 --start-timeout 180
-```
-
-For a saved route, use `--seed "$DEVICE_SEED"` in place of `--empty-save`. The runner copies the committed save and its optional `_device` sibling separately for each launch. Use `--route NAME` for a profile's `bench.tsv` route or `--keys 'f1:A~0.1*60/12'` for a [DM_KEYS sequence](../docs/env_switches.tsv). Set `--mark-draws N` in place of `--from-first-frame` to measure from a known scene, with `--from` for an offset. The default anchor is process start. `--package` selects an isolated test build, `--serial` selects the device, and `--driver system` or a custom driver directory allows separate driver pairs. If there are multiple cards for the title, use `--game "$DEVICE_GAME"` with the registered dump or .nup path.
-
-Each pair uses a fresh `files/benchmarks/<device-run>` directory in the test app. The cold launch starts without a saved Vulkan cache or learned keys in that directory. The warm launch uses the files the cold launch wrote. Both can use the built-in profile seeds and the same installed shader library. The script temporarily stages the per-title env and restores it after each launch. If the client is killed before cleanup, stop the test app, compare the affected run's `staged.env` with the active per-title env, then restore `original.env` if one exists or remove the staged env if they match and there was no original. Remove the benchmark `.lock` directory after recovery.
-
-`results.json` records timing, cache reads, driver, route completion and failure evidence. Each run keeps its timing TSV, game log, Android process exit history and, when available, a display screenshot taken after the window. The runner then brings up the launcher and waits up to `--flush-timeout` seconds for the game to suspend and flush its cache before force-stopping the test app. A successful pair needs a full window and verified test save on both runs, the same driver, a completed cold cache drain and a verified empty then nonempty Vulkan cache read. Review the screenshot and game log for graphics correctness.
-
-Use `report` to inspect saved evidence without a device:
-
-```sh
-python3 scripts/bench_android.py report --tsv "$RUN/frames.tsv" --log "$RUN/game.log" \
-    --from-first-frame --from 2 --seconds 20
-```
-
-The half-open window uses the host frame timestamp. Exact host FPS, worst frame and counts strictly above 33.3 and 66.7 ms require continuous frame rows covering both ends of the window. With only `--log`, the report shows the observed `[longframe]` entries and their maximum. A log can anchor on frame 1 when it recorded that frame. Use `--screenshot` and `--exit-info` to link saved evidence.
-
-For a release build, use `report` with one saved game log per launch. The live runner is for debuggable test apps only. Record the same save, route, driver, graphics settings, recording state and cache condition for both runs. Check the screenshots at the same spot and compare the logged scene sizes and window crops before comparing speed.
-
-```sh
-python3 scripts/bench_android.py report --log "$RUN/game.log" --route idle \
-    --seconds 120 --physical-ram-gb 16 --meminfo "$RUN/meminfo.txt" --screenshot "$RUN/screen.png"
-python3 scripts/bench_android.py report --job "$JOB/job.json" --gpu-log "$JOB/logs/gpu.log"
-```
-
-- `game` records the logged build tag, version, commit, device and game identity when available. `startup` gives seconds from process start to frame 1 and to the first scene mark. A later sampled frame leaves the first time unknown. Only a fully covered TSV window gives `pauses` counts and rates per minute for frames at least 50 or 100 ms long.
-- On either command mode, label RAM with `--physical-ram-gb N` or use `--simulated-ram-gb 8` or `12` for an externally constrained run. These labels leave the device unchanged. Without one the condition is unknown, even when the kernel reports total memory.
-- Memory covers the whole log and any supplied samples. The minimum available system memory and peak process readings are observations. Repeat `--meminfo` for saved `dumpsys meminfo` snapshots of one game PID. Check the package, PID and capture times against the run. The log can confirm at most the package. Android total PSS can include swap, so the report keeps it separate from the game's optional `[mem] rss:` samples.
-- `--job` accepts an on-device preparation snapshot alone or alongside a run. Check the preparation APK version code separately. A completed job's creation-to-last-update span can include pauses, retries and later checks. The optional `--gpu-log` gives each recorded shader part pass, its duration and its result. Use the log from that same job.
-
-### Bookmarks and teleport (Donkey Kong Bananza)
-
-With `DM_DEVTOOLS=1`, `android/tools/dkpose save|load <name>` keeps DK's position and facing as a bookmark (`DM_POSE_GET`, `DM_POSE_SET`), `nxrun -p <name>` puts him back there before the steps, and `DM_TELEPORT=<stage>,<arrival GUID>` enters a stage the way a door does (`DM_TELEPORT=?` logs the last door's pair). They work only on the main build named in the game profile's `devtools` row, which also holds the code offsets they use (`dm/games/040074A01BF12000/game.tsv`); another build gets a `[RED]` line.
+Use a separate test pack and a copied save. Keep the driver, settings and route fixed. Run once with a fresh cache, then again with the same cache. Compare time to the first frame, pauses and steady frame times. Record any background preparation that overlapped a run.
 
 ### Which shader is it
 
@@ -379,7 +273,7 @@ With `DM_DEVTOOLS=1`, `android/tools/dkpose save|load <name>` keeps DK's positio
 
 ## Test 2: graphics self-test
 
-No game or pack needed: it checks the Vulkan device, placed guest memory, the NVN replay (clears, copies, a draw and a compute dispatch through the shader library path) and the present on the phone. Install the APK (step 2), start the log on the Mac, open nxnative and tap **Graphics self-test**:
+Install the test APK and open **Settings › Help › Graphics self-test**. It exercises Vulkan, memory mapping, a draw, a compute dispatch and presentation without game files. Watch the log with
 
 ```sh
 adb logcat -c && adb logcat -v time nxnative:V DEBUG:V libc:V '*:S' | tee nxnative-selftest.txt
@@ -406,29 +300,11 @@ On the Android emulator the device has no `VK_EXT_map_memory_placed`: the log sa
 
 ### The game's shader library on the device's compiler
 
-`DM_VK_SHLIB_CHECK=1` in `env.txt` (step 6's diagnostic runs) makes the first game run, when its library loads, build every shader module of it and every compute pipeline, and log `[vk] shader library check: 22852 shaders, … modules made, … refused, … without a layout, 205 compute pipelines (… failed), … s`. The refused ones are expected (the four NV passthrough geometry shaders; see android/SHADERS.md); a failed compute pipeline or layout is a finding. Remove the line afterwards: the pipelines it built stay in the pipeline cache (`vk_pipelines.bin` in the game's temp folder), the check itself is not needed again.
+Set `DM_VK_SHLIB_CHECK=1` in `env.txt` for a diagnostic run. Inspect the shader library check in the log for refused modules, missing layouts and failed compute pipelines.
 
 ## Emulator
 
-The arm64 Android emulator on an Apple silicon Mac boots the game's CPU side as far as the phone should: through all eight stages, the title menu's frame loop and, with scripted presses, into the first level. It has no `VK_EXT_map_memory_placed` (SwiftShader), so the GPU sees no memory pool; the host notices that by itself (`placed maps no`, then `[RED] vk: no VK_EXT_map_memory_placed` and one `[RED] vk: memory pool … is not in placed guest RAM` per pool) and goes on, with or without `DM_VK_PLACED=0`. What it cannot show: placed guest memory and its `mprotect` / write-protect faults, the Adreno driver, the phone's speed and memory limits.
-
-An AVD with room for the game folder (about 10 GB) and 8 GB of memory, kept on the dump drive (the home disk is nearly full):
-
-```sh
-export ANDROID_AVD_HOME=$D/avd
-echo no | ~/Library/Android/sdk/cmdline-tools/latest/bin/avdmanager create avd -n nxemu -k 'system-images;android-36.1;google_apis_playstore;arm64-v8a' -d medium_phone
-sed -i '' -e 's/^disk.dataPartition.size=.*/disk.dataPartition.size=24G/' -e 's/^hw.ramSize=.*/hw.ramSize=8192/' $ANDROID_AVD_HOME/nxemu.avd/config.ini
-~/Library/Android/sdk/emulator/emulator -avd nxemu -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -partition-size 24576 &
-adb -s emulator-5554 wait-for-device
-```
-
-Then steps 2–4 and 6 with `adb -s emulator-5554` (the push takes about 5 minutes), and start the game with the intent of step 5. Without a display the window is the emulator's virtual one, and `adb shell input` events come from a virtual device, which the launcher does not give a player; press buttons with the host's scripted input instead, in `env.txt` ([Diagnostic switches](#diagnostic-switches)), for example A every 5 s from 25 s to leave the title:
-
-```sh
-adb -s emulator-5554 shell 'f=/sdcard/Android/data/dev.nxnative.android/files/env.txt; printf "DM_KEYS=25:A,30:A,35:A,40:A,45:A,50:A\nDM_FS=1\n" > $f; chmod 666 $f'
-```
-
-A good run on the emulator (Donkey Kong Bananza 458752): stages 1–8 within about 7 s (2 s once the RomFS is in the page cache), the title menu at 67 draws a frame; after the presses the first level loads and its opening runs at about 740 draws a frame with 3.5 GB resident. The `[RED]` lines are the graphics stubs of [PORTING.md](PORTING.md#stubs-in-this-build) and the placed-memory ones above. The game's note has the details ([Boot (Android)](../dm/games/040074A01BF12000/README.md#boot-android)).
+An ARM64 Android virtual device can exercise the launcher. Check the reported Vulkan features before interpreting graphics results. Repeat the test on a physical device with the target driver.
 
 ## Overlay and frame generation (LSFG)
 
@@ -438,22 +314,19 @@ Frame generation needs the user's own `Lossless.dll` (Lossless Scaling for Windo
 
 1. Copy it to the phone, e.g. `adb push Lossless.dll /sdcard/Documents/Emulation/bios/` (or `Switch2/`, or `Download/`); or pick it with **Frame generation (LSFG)… → Pick Lossless.dll**. The dialog then says where it was found.
 2. Turn **Frame generation (LSFG)** on there (or in the game's settings), choose 2x / 3x / 4x or a target rate, and the motion estimation resolution (lower is faster).
-3. Start the game. The overlay shows `<game> fps → <presented> fps (LSFG)` once the game's frame rate is steady (Eden's pacer waits about a second, and generates nothing while the game runs under 10 fps). The log: `[nxlaunch] frame generation: on; Lossless.dll from …`, `[vk] frame generation: 48 shaders from … , with the quality set` (25 and `no quality set in this DLL` for a DLL without it), `[vk] lsfg: chain WxH, flow …`, `[vk] frame generation: first 1 generated frame(s) …`, and every 15 s `[vk] fps: … (frame generation on)`.
+3. Start the game. The overlay shows `<game> fps → <presented> fps (LSFG)` once the game's frame rate is steady (the pacer waits about a second, and generates nothing while the game runs under 10 fps). The log: `[nxlaunch] frame generation: on; Lossless.dll from …`, `[vk] frame generation: 48 shaders from … , with the quality set` (25 and `no quality set in this DLL` for a DLL without it), `[vk] lsfg: chain WxH, flow …`, `[vk] frame generation: first 1 generated frame(s) …`, and every 15 s `[vk] fps: … (frame generation on)`.
 
 Without a DLL (or on a GPU without what the shaders need), turning it on leaves the game running as before; the overlay says `LSFG unavailable` and the log `[RED] vk: frame generation unavailable: no Lossless.dll …`. With `env.txt` alone: `DM_LSFG=1`, `DM_LSFG_MULT=2`, `DM_LSFG_TARGET=0`, `DM_LSFG_FLOW=75`, `DM_LSFG_QUALITY=0`, `DM_LSFG_DLL=<path>`.
 
-## Oodle games packed on a PC without a Mac (nxoodle)
+<a id="oodle-games-packed-on-a-pc-without-a-mac-nxoodle"></a>
 
-The shader split decodes Oodle- and LZ5-compressed game files (Unreal paks, Trinity packs, PKZ, GFPAK) with the game's own decoder, which is arm64 code: `DM_OODLE_HOST` is the Mac host in its `DM_OODLE_SERVE` tool mode. On Windows or Linux x86-64 the phone runs it instead: `nxoodle` (`android/host/nxoodle.c`) is that tool mode as an executable for adb shell, beside `libnxhost.so` as `nxreplay` is, and `dm/tools/oodle_adb.py` is the `DM_OODLE_HOST` the packer starts on the PC.
+## Running the game's decoder on a phone
 
+A PC can use an ARM64 phone to run a game's decoder. Configure the [standalone Android host](PORTING.md) for the game. Set `PACK` to the local pack with its rewritten modules and `BUILD` to the configured build directory.
+
+```sh
+cmake --build "$BUILD" --target nxoodle
+python3 dm/tools/oodle_adb.py push "$BUILD" "$PACK" test
 ```
-cmake -S android/host -B <build> -G Ninja -DCMAKE_TOOLCHAIN_FILE=<NDK>/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=33 -DGAME=<base title ID>
-cmake --build <build> --target nxoodle
-python dm/tools/oodle_adb.py push <build> <game>-work/android-pack <name>      # → /data/local/tmp/nxoodle/ (the rewritten modules: run the pack once first, it stops at the shaders)
-DM_OODLE_HOST=dm/tools/oodle_adb.py (Windows: dm\tools\oodle_adb.cmd)  DM_OODLE_MODULES=<game>-work/android-pack
-DM_OODLE_ADB_SERIAL=<serial>  DM_OODLE_ADB_MODULES=/data/local/tmp/nxoodle/<name>   then pack as usual
-```
 
-- The bytes go over TCP (toybox `nc` on the phone runs nxoodle on the connection), not adb's stdin: adb on Windows reads stdin as text and ends it at the first 0x1A byte, and `adb exec-out` does not forward stdin. A serial `ip:port` (adb over Wi-Fi) connects straight to the phone; a USB serial goes through `adb forward`.
-- Requests are independent, so the bridge keeps each until its whole answer is back: a stalled connection (Wi-Fi loses packets) gets a fresh nxoodle and the request again; a decoder that dies twice on one request is the game refusing it (the bridge exits 1, the packer reports it). `DM_OODLE_ADB_TRACE=<folder>` writes a trace per bridge with the round-trip time.
-- Measured (Yoshi and the Mysterious Book 1.0.2, Windows 11 + Odin 2, USB, `-j 12`): 3,181,630 requests, 0 failed, about 6 ms each; the whole pack in 54 min. nxoodle turns Nagle off on its answer socket: an answer is two writes, and Windows delays its ACK of the first by up to 200 ms.
+For the split, point `DM_OODLE_HOST` to the executable `dm/tools/oodle_adb.py`, `DM_OODLE_MODULES` to the local modules and `DM_OODLE_ADB_MODULES` to `/data/local/tmp/nxoodle/test`.

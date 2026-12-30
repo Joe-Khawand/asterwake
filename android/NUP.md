@@ -1,6 +1,6 @@
 # NUP support
 
-Play and prepare a game straight from one `.nup` file (github.com/a55uka/nup, SPEC.md at commit 92089de3, format 1.0-draft),
+Play and prepare a game straight from one `.nup` file
 without unpacking it. Play and Prepare read the dump and keep rewritten code in the pack.
 [Converting to NX](../docs/guides/pc-mac-packing.md#play-from-an-nxformat-archive-on-android) can replace an
 app-owned NUP after verification. [`scripts/nup_meta.py`](#setting-an-icon) edits metadata in place when requested.
@@ -55,7 +55,7 @@ playback check on Android with a real paired file. NX conversion is unavailable 
 When both editions are supported, the launcher shows one card. **Game files** lists the editions and their title IDs.
 Unless you already chose an edition, the first **Play** asks which to start. Change the choice later with
 **Switch 2 Edition** on the game page. Both editions use the original game's save. Each needs its own pack.
-For an edition with a bundled profile, run `scripts/pack_android.py <file>.nup --program 1` on a computer using
+For a local pack of an edition with a bundled profile, run `python3 scripts/pack_android.py game.nup --program 1` using
 the same NUP. Put `<edition title ID>-work/android-pack` beside the NUP with All files access, or install the pack
 in the app's `files/packs/<edition title ID>`. Without a bundled profile, the phone can prepare the edition for the generic host.
 
@@ -91,15 +91,13 @@ chosen). When the game starts another program, the app [starts it in a new proce
   at least `DM_NUP_DISK_MB` (default 64 MiB, 0 disables it) can stream into an unlinked temporary file mapped
   read-only for the image's lifetime. In-memory buffers stay while open and then share a least-recently-used
   cache (`DM_NUP_CACHE_MB`, default 128 MiB).
-- zstd: `DM_NUP_ZSTD` (android/host/CMakeLists.txt, the unit tests) links dm/third_party/zstd. The Mac and iOS hosts are
-  built without it. They read raw and LZ4B files and report an error on opening a zstd file.
-- Tests: `make -C dm/host/tests GAME=<id> run` (t_fs "NUP container": a .nup written in C from the spec). Against a real
-  dump: `build/t_nup_dump <file>.nup:<selector>/romfs <that package's RomFS folder>` reads every file through hle_fs.c and
-  compares it (DKB update 458752: 77,342 files, 8.55 GiB, all equal; base and DLC too).
+- Android and the host reader tests use `DM_NUP_ZSTD` with the decoder in `dm/third_party/zstd`.
+
+- Run the host tests with `make -C dm/host/tests GAME=<id> run`. For a real dump, build the comparison tool with `make -C dm/host/tests GAME=<id> build/t_nup_dump`. Run `dm/host/tests/build/t_nup_dump game.nup:base/romfs <base RomFS folder>` from the repository root to compare every file.
+
 - `DM_AOC_DIR/<index>.nup` (a file or a symbolic link to the `.nup`): add-on content `<index>` is the addon package whose
   title ID's low 12 bits equal `<index>` (pack_android.py's index is `tid - app - 0x1000`, the same number). Checked
-  before `<index>.img` and `<index>/`. The add-on list (`hle_misc.c` `aoc_load`) counts `<index>.nup` as it counts `<index>.img`
-  (before 2026-11-08 it skipped it, so a `.nup` game's add-on was linked but not reported as owned).
+  before `<index>.img` and `<index>/`. The add-on list (`hle_misc.c` `aoc_load`) counts both `<index>.nup` and `<index>.img`.
 
 ## A .nup used where it is
 
@@ -132,11 +130,10 @@ works (`/proc/self/fd/<n>` reopened by path is not reliable on every provider). 
   a NUP view, so `shader_split.py`, `romfs_image.py` and `pack_dump.py` (scan, pack_version, pack_dlc) take `.nup` paths with
   no code of their own. `<file>.nup:` with an empty selector is the container root (folders `base`, `program/<n>`, `update/<v>`,
   `addon/<tid>`); a path naming a missing package is not found.
-- zstd module: `compression.zstd` (Python 3.14: bananative-env on the Mac, the phone's CPython 3.14.6), else
+- The phone uses `compression.zstd` in CPython 3.14. Other Python builds can use
   `backports.zstd`. LZ4B uses `lz4.block` and keeps one decoded block per stream. Both modules load on demand.
-- The rewriter reads plain files: `pack_android.py` copies a NUP module into the pack's `.nup-src/<module>/` for
-  `patch_nso.py` and deletes it after (`rewriter_src`). `nso.py` and the other `REWRITER` files are unchanged, so the rewrite
-  key is the same for a folder and a `.nup` of it, and packs made before this branch keep their modules.
+- `rewriter_src` in `scripts/pack_android.py` copies a NUP module to `.nup-src/<module>/` in the pack for `patch_nso.py`. The packer removes the temporary copies afterwards. The same module bytes give the same [rewrite key](README.md#pack-a-game) as a folder dump.
+
 - In `pack.tsv`, `romfs` names `<name>.nup:update/<version>/romfs`, `:base/romfs` or `:program/<n>/romfs`.
   A program 1 pack also records the original and edition paths in `romfs_program` rows 0 and 1. Each `aoc` row
   names `<name>.nup:addon/<tid>/romfs`. Paths are relative to the NUP's folder. The pack goes to
@@ -144,9 +141,7 @@ works (`/proc/self/fd/<n>` reopened by path is not reliable on every provider). 
 - A `.nup` has no `.listing` files (SPEC §6.3), so its file count differs from a folder dump's (DKB update: 77,342 against
   80,273); the shader split's output is the same.
 - `dm/tools/nup_pack.py`: a small clean-room writer, for test fixtures (a folder dump → `.nup`), not for users.
-- Tests: `python -m unittest dm/tools/tests/test_nup.py` (bananative-env). On DKB, `pack_android.py` from the folder and from
-  the `.nup` (`--in-process`, the phone's path) give byte-identical modules, tables and keys; `shader_split.py` gives the
-  same package and tables (22,852 shaders).
+- Run the reader tests with `python3 -m unittest dm/tools/tests/test_nup.py`.
 
 ## App (android/app)
 
@@ -200,13 +195,10 @@ A `.nup` shows an icon, title and publisher on the game cards only if its packag
 lack one can be given it in place, with no unpacking: `python3 scripts/nup_meta.py <file.nup> --icon image.png [--title T] [--version V] [--publisher P]`
 (`--show` lists what a file holds). The icon is a JPEG or PNG, 256x256. The new block goes to the end of the file; only the package record, the TOC SHA-256 and
 the superblock's file size are rewritten (a few KiB), and the records the block already had are kept. The old block stays as dead bytes, and setting what is
-already there changes nothing. An error part way restores the file; a killed run's leftover bytes are cut off by the next run. For a copy on a phone, patch the Mac's copy, then write only its head (superblock and TOC) and the
-appended tail into the phone's file (adb push, then `dd conv=notrunc`, the tail first).
+already there changes nothing. An error part way restores the file; a killed run's leftover bytes are cut off by the next run.
+
 Tests: `dm/tools/tests/test_nup_meta.py`.
 
 ## Test data
 
-Tested with a `040074A01BF12000` dump (base, update 458752, add-on `040074a01bf13001`) as an official `.nup` and as a folder,
-and a `0400C3F00006E000` 1.8.0 dump (base only) as a `.nup` written by `dm/tools/nup_pack.py` (2026-11-05, on the phone: both
-reach their level from the `.nup` with no Prepare). Dump folders and test `.nup` files belong on the dump drive, not in the
-repository; a `.nup` is a full-size copy of a dump, so mind the free space before writing one.
+Keep test files with the dump outside the repository. Check free space before writing a NUP. It can take as much space as the original dump.
