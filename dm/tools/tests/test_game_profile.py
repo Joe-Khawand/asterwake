@@ -39,7 +39,7 @@ class ConditionalRendering(unittest.TestCase):
                                env={**os.environ, 'DM_GAMES_DIR': d}, check=True)
                 self.assertIn('#define DM_GAME_RENDER_COND ' + value, h.read_text().splitlines())
             subprocess.run([sys.executable, str(GAME), 'generic-header', str(REPO / 'android/host/generic'), str(h)], check=True)
-            self.assertIn('#define DM_GAME_RENDER_COND dm_generic_render_cond', h.read_text().splitlines())
+            self.assertNotIn('DM_GAME_RENDER_COND', h.read_text())   # generic_profile.h has it, as a setting read at the start
 
 
 class Defaults(unittest.TestCase):
