@@ -558,6 +558,7 @@ public final class GroupsHome extends FrameLayout {
             int at = first ? 0 : HomeWork.at(n, per, s.wide ? 2 : per);
             card = new Shelf.Card(s);
             card.setOnClickListener(v -> ready());
+            card.setOnLongClickListener(v -> menu(working()));
             track(card, "card");
             shelf.add(card, at % per * (tile + gap), at / per * step, s.wide ? 2 * tile + gap : room, (s.wide ? tile : CARD) * s.text);
             card();
@@ -585,6 +586,7 @@ public final class GroupsHome extends FrameLayout {
             Cover c = cover(item, ROOM);
             shelf.add(c, 0, i * step, room, tall);
             Slab.Btn b = new Slab.Btn(s, "", Skin.Kind.MAIN, 15, 12, v -> { choose(item, true); work(item); });
+            b.setOnLongClickListener(v -> { choose(item, true); return menu(item); });   // the button covers part of the row
             if (pad && item.ready) b.letter("Y");
             b.setTypeface(Slab.face(a, Slab.BOLD));
             b.setFocusable(false);   // the selected row's action is also on the controller
@@ -614,7 +616,7 @@ public final class GroupsHome extends FrameLayout {
             else if (room >= 0 && tapUpdates(i)) i.ti.st.performClick();
             else main.performClick();
         });
-        c.setOnLongClickListener(v -> { choose(i, true); return menu(); });
+        c.setOnLongClickListener(v -> { choose(i, true); return menu(i); });
         track(c, "cover");
         return c;
     }
@@ -664,9 +666,10 @@ public final class GroupsHome extends FrameLayout {
         }).setNegativeButton(Tx.s(R.string.common_cancel), null).show();
     }
 
-    private boolean menu() {
-        if (now == null) return false;
-        Game g = now.g != null ? now.g : now.queued != null ? Ondevice.game(now.queued) : Ondevice.jobGame();   // the last two: not in the list yet
+    /** The options of a game on Home */
+    private boolean menu(Item i) {
+        if (i == null) return false;
+        Game g = i.g != null ? i.g : i.queued != null ? Ondevice.game(i.queued) : Ondevice.jobGame();   // the last two: not in the list yet
         if (g == null) return false;
         a.grid.optionsMenu(g);
         return true;
@@ -951,7 +954,7 @@ public final class GroupsHome extends FrameLayout {
 
     // ---- A controller or keyboard ----
 
-    private final Runnable hold = () -> { held = true; menu(); };
+    private final Runnable hold = () -> { held = true; menu(card != null && card.isFocused() ? working() : now); };   // (the large card is not a cover: now is still the last one)
     private boolean held;
 
     /** The group before or after this one; false at the ends */
