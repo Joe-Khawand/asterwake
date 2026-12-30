@@ -3588,23 +3588,51 @@ uint64_t vka_mem_total(void) {
     atomic_store(&total, t);
     return t;
 }
-// The process's memory as RAM saver counts it (its own pages, swap, KGSL's, the placed pools), looked at every 10 s of play; 1 = it reached the budget now. What it says about the
-// game (vklr_need) goes to DM_AUTO_FILE.mem for the next start; "needs" stays. Without KGSL's counters nothing is known. Caller holds g_tmu
+// Preserve a previous NEEDS until Reset to defaults. A later peak above half cancels a FITS
+// note even if the game has not reached the budget. Zero restores the launcher's normal defaults.
+static int mem_note(int need) {
+    const char *f = getenv("DM_AUTO_FILE");
+    char p[1100];
+    if (!f || !*f || snprintf(p, sizeof p, "%s.mem", f) >= (int)sizeof p) return 0;
+    int was = 0;
+    FILE *o = fopen(p, "re");
+    if (o) {
+        if (fscanf(o, "%d", &was) != 1) was = 0;
+        int failed = ferror(o);
+        fclose(o);
+        if (failed) return 0;
+    } else if (errno != ENOENT) return 0;
+    if (was == VKLR_NEEDS || was == need || (!need && was != VKLR_FITS)) return 0;
+    o = fopen(p, "we");
+    if (!o) return 0;
+    int written = fprintf(o, "%d\n", need);
+    return !fclose(o) && written > 0;
+}
+// Sample every 10 s. Only time between complete readings counts as play. The first high
+// reading still turns on protection immediately, even after a gap. Caller holds g_tmu.
 static int mem_need(uint64_t mem_total) {
-    static uint64_t last, peak; static double secs; static int said;
+    static uint64_t last, peak;
+    static double secs;
+    static int valid, decision = -1;
     uint64_t now = now_ns(), map = 0, unmap = 0, anon = 0, swap = 0;
-    if (said == VKLR_NEEDS || !mem_total || mem_total > VKLR_MEM_TOTAL_MAX || (last && now - last < 10000000000ull)) return 0;
-    double dt = last ? (now - last) / 1e9 : 0; last = now; secs += dt < 30 ? dt : 0;   // (a pause is no play)
-    if (!vka_kgsl_counter("gpumem_mapped", &map) || !vka_kgsl_counter("gpumem_unmapped", &unmap) || !vkrs_status(&anon, &swap)) return 0;
+    // A manual setting can defer activation until the player switches back to Auto.
+    if (decision == VKLR_NEEDS) return 1;
+    if (mem_total > VKLR_MEM_TOTAL_MAX) return 0;
+    if (!mem_total) { valid = 0; return 0; }
+    if (last && now - last < 10000000000ull) return 0;
+    double dt = valid ? (now - last) / 1e9 : 0;
+    last = now;
+    valid = vka_kgsl_counter("gpumem_mapped", &map) && vka_kgsl_counter("gpumem_unmapped", &unmap) && vkrs_status(&anon, &swap);
+    if (!valid) return 0;
+    if (dt < 30) secs += dt;
     uint64_t t = anon + swap + map + unmap + vka_mem_placed_nolock(); if (t > peak) peak = t;
     int need = vklr_need(peak, mem_total, secs);
-    if (!need || need == said) return 0;
-    said = need;
-    const char *f = getenv("DM_AUTO_FILE"); char p[1100]; int was = 0;
-    if (!f || !*f || snprintf(p, sizeof p, "%s.mem", f) >= (int)sizeof p) return need == VKLR_NEEDS;
-    FILE *o = fopen(p, "re"); if (o) { if (fscanf(o, "%d", &was) != 1) was = 0; fclose(o); }
-    if (was != VKLR_NEEDS && was != need && (o = fopen(p, "we"))) { fprintf(o, "%d\n", need); fclose(o); }
-    VLOGQ(mem, "RAM saver: the game %s this device's memory (at most %.0f of %.0f MiB in %.0f s of play), noted for the next start", need == VKLR_NEEDS ? "needs" : "fits easily in", peak / 1048576.0, mem_total / 1048576.0, secs);
+    if (need == decision || (!need && peak <= mem_total / 2)) return 0;
+    decision = need;
+    if (mem_note(need)) {
+        const char *choice = need == VKLR_NEEDS ? "needs RAM saver" : need == VKLR_FITS ? "fits easily" : "no longer fits under half of RAM";
+        VLOGQ(mem, "RAM saver: the game %s (peak %.0f of %.0f MiB in %.0f s measured), noted for the next start", choice, peak / 1048576.0, mem_total / 1048576.0, secs);
+    }
     return need == VKLR_NEEDS;
 }
 static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller holds g_tmu
@@ -3636,8 +3664,8 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
         vka_ram_now(&in.mem_total, &in.mem_avail);
         const char *rs = getenv("DM_VK_RAM_SAVER");
         int need = mem_need(in.mem_total);
-        if (vklr_auto(VKA_ENV("DM_VK_RAM_SAVER_AUTO", 1), rs && *rs, need ? 1 : in.mem_avail)) {   // (as a live "env" line does: every call site reads it at its next call, this update's cfg at the next one)
-            setenv("DM_VK_RAM_SAVER", "1", 1); atomic_fetch_add(&vka_env_gen, 1);
+        if (vklr_auto(VKA_ENV("DM_VK_RAM_SAVER_AUTO", 1), rs && *rs, need ? 1 : in.mem_avail) && !setenv("DM_VK_RAM_SAVER", "1", 1)) {
+            atomic_fetch_add(&vka_env_gen, 1);
             VLOGQ(mem, "RAM saver: on by itself for the rest of this run, %sMemAvailable %.0f of %.0f MiB (DM_VK_RAM_SAVER_AUTO)", need ? "the game reached its budget, " : "", in.mem_avail / 1048576.0, in.mem_total / 1048576.0);
         }
         in.fb_bytes = img_fb_bytes();   // (vktl_fb_counted: off MemAvailable in the RAM rule only)

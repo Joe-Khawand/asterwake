@@ -141,13 +141,14 @@ static inline int vkrs_read(const char *path, char *buf, size_t size) {
     buf[n] = 0;
     return 1;
 }
-// Anonymous resident and swapped bytes from one status read. File-backed pages can be reclaimed.
+// Keep a partial reading for the budget, but never count it as a complete measurement.
 static inline int vkrs_status(uint64_t *anon, uint64_t *swap) {
     char buf[2048];
     if (!vkrs_read("/proc/self/status", buf, sizeof buf)) return 0;
-    *anon = vkrs_kb(buf, "RssAnon") << 10;
-    *swap = vkrs_kb(buf, "VmSwap") << 10;
-    return 1;
+    int64_t a = vkrs_bytes(buf, "RssAnon"), w = vkrs_bytes(buf, "VmSwap");
+    *anon = a < 0 ? 0 : (uint64_t)a;
+    *swap = w < 0 ? 0 : (uint64_t)w;
+    return a >= 0 && w >= 0;
 }
 // The line (after its "[mem] rss:" prefix): each category's RSS / PSS / swap in MiB, the totals, the guest memory the host gave back but the kernel still holds, MemAvailable
 // and zram swap in use. rollup: the kernel's own totals (smaps_rollup) as a check of the sum; meminfo: /proc/meminfo's text

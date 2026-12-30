@@ -78,14 +78,14 @@ static int g_npend;
 static _Atomic int g_pending; static _Atomic uint64_t g_pend_frame;
 uint64_t vka_frame(void);
 
-static const char *ovr_find(const char *key, int *found) {   // under g_emu
-    for (int i = 0; i < g_novr; i++) if (!strcmp(g_ovr[i].key, key)) { *found = 1; return g_ovr[i].set ? g_ovr[i].val : NULL; }
-    *found = 0; return NULL;
+static const char *ovr_find(const char *key) {   // under g_emu
+    for (int i = 0; i < g_novr; i++) if (g_ovr[i].set && !strcmp(g_ovr[i].key, key)) return g_ovr[i].val;
+    // Clearing an override also calls unsetenv. A later automatic choice must be visible.
+    return getenv(key);
 }
 static int str_get(const char *key, char *out, size_t n) {   // 1 = set (out holds the value)
     pthread_mutex_lock(&g_emu);
-    int found; const char *v = ovr_find(key, &found);
-    if (!found) v = getenv(key);
+    const char *v = ovr_find(key);
     int r = v && *v; if (r) snprintf(out, n, "%s", v);
     pthread_mutex_unlock(&g_emu);
     return r;

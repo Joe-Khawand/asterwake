@@ -2006,6 +2006,28 @@ int main(void) {
     def test_keep_windows_follow_out_of_ram(self):
         run_texture("keep_windows")
 
+    def test_only_measured_play_can_turn_off_automatic_ram_saver(self):
+        for case, expected in [('missing', 0), ('partial', 0), ('gap', 0),
+                               ('pause', 0), ('recover', 2), ('light', 2),
+                               ('rise', 0), ('budget', 1), ('prior', 1),
+                               ('prior_fit', 0), ('prior_need', 1)]:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / 'game.mem'
+                if case in ('prior', 'prior_need'):
+                    path.write_text('1\n')
+                if case == 'prior_fit':
+                    path.write_text('2\n')
+                log = run_texture("memory_note", str(path.with_suffix('')), case, capture=True)
+                self.assertEqual(int(path.read_text()) if path.exists() else 0, expected)
+                if case in ('light', 'recover'):
+                    self.assertIn("fits easily", log)
+                if case == 'prior':
+                    self.assertNotIn("fits easily", log)
+
+    def test_clearing_explicit_off_restores_automatic_ram_saver(self):
+        run_texture("live_saver")
+        run_texture("live_saver", "budget")
+
     def test_automatic_texture_detail_follows_memory_pressure(self):
         log = run_texture("automatic_detail", capture=True)
         samples = [line for line in log.splitlines() if "RAM saver: budget" in line]

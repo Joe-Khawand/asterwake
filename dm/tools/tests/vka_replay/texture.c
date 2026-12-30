@@ -10,11 +10,22 @@ static int dirty_upload;
 #include <fcntl.h>
 #include <unistd.h>
 static int available_mb = 1200;
+static const char *proc_status;
+static FILE *proc_fopen(const char *path, const char *mode) {
+    if (!strstr(path, "/sys/class/kgsl/")) return fopen(path, mode);
+    if (!proc_status) return NULL;
+    FILE *f = tmpfile();
+    assert(f && fputs("0\n", f) >= 0);
+    rewind(f);
+    return f;
+}
 static int proc_open(const char *path, int flags, ...) {
-    if (strcmp(path, "/proc/meminfo")) return -1;
+    int status = !strcmp(path, "/proc/self/status") && proc_status;
+    if (!status && strcmp(path, "/proc/meminfo")) return -1;
     int fd[2];
     assert(!pipe(fd));
-    assert(dprintf(fd[1], "MemTotal: 8388608 kB\nMemAvailable: %d kB\n", available_mb * 1024) > 0);
+    if (status) assert(dprintf(fd[1], "%s", proc_status) > 0);
+    else assert(dprintf(fd[1], "MemTotal: 8388608 kB\nMemAvailable: %d kB\n", available_mb * 1024) > 0);
     close(fd[1]);
     return fd[0];
 }
@@ -54,6 +65,7 @@ static void *watch_copy(void *dest, const void *source, size_t n) {
 #undef memcpy
 #define memcpy watch_copy
 #define open proc_open
+#define fopen proc_fopen
 static int fail_room_allocation;
 static void *grow(void *old, size_t n) {
     if (fail_room_allocation) return NULL;
@@ -86,6 +98,7 @@ static int renderer_errors;
 #undef calloc
 #undef realloc
 #undef open
+#undef fopen
 #undef memcpy
 #undef nvn_deswizzle_rows
 
@@ -184,6 +197,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "flush")) flush_test();
     else if (!strcmp(argv[1], "wide")) { assert(argc == 3); wide_test(argv[2]); }
     else if (!strcmp(argv[1], "saver_returns")) saver_returns();
+    else if (!strcmp(argv[1], "memory_note")) { assert(argc == 4); memory_note(argv[2], argv[3]); }
+    else if (!strcmp(argv[1], "live_saver")) live_saver(argc > 2);
     else if (!strcmp(argv[1], "atlas_load")) atlas_load();
     else if (!strcmp(argv[1], "parked_slot")) parked_slot();
     else if (!strcmp(argv[1], "gpu_regret")) gpu_regret();

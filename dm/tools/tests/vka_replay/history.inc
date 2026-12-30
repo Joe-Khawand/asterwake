@@ -106,6 +106,61 @@ static void gpu_regret(void) {
     assert(!gpu_take(key, 45, 0) && !gpu_take(key, 46, 1));
 }
 
+// A complete sample has both GPU counters and both process counters.
+static void memory_note(const char *path, const char *scenario) {
+    const char *light = "RssAnon: 3670016 kB\nVmSwap: 0 kB\n";
+    const char *medium = "RssAnon: 4194304 kB\nVmSwap: 1258291 kB\n";  // 65%
+    const uint64_t total = 8ull << 30, step = 10000000000ull;
+    assert(!setenv("DM_AUTO_FILE", path, 1) && !setenv("DM_LOG", "mem", 1));
+    if (!strcmp(scenario, "prior_fit") || !strcmp(scenario, "prior_need")) {
+        proc_status = medium;
+        assert(!mem_need(total));
+        return;
+    }
+    proc_status = !strcmp(scenario, "missing") ? NULL :
+                  !strcmp(scenario, "partial") ? "RssAnon: 3670016 kB\nVmSwap: 2" : light;
+    for (int i = 0; i < 60; ++i) {
+        if (!strcmp(scenario, "gap")) proc_status = i == 30 ? NULL : light;
+        if ((!strcmp(scenario, "pause") || !strcmp(scenario, "recover")) && i == 30) test_time += 30 * step;
+        assert(!mem_need(total));
+        test_time += step;
+    }
+    proc_status = light;
+    assert(!mem_need(total));
+    if (!strcmp(scenario, "recover")) {
+        test_time += step;
+        assert(!mem_need(total));
+    }
+    if (!strcmp(scenario, "rise") || !strcmp(scenario, "budget")) {
+        test_time += step;
+        proc_status = medium;
+        assert(!mem_need(total));
+    }
+    if (!strcmp(scenario, "budget")) {
+        test_time += step;
+        proc_status = "RssAnon: 4194304 kB\nVmSwap: 2097152 kB\n";
+        assert(mem_need(total));
+    }
+}
+
+void dm_gfx_ctl_env(const char *key, const char *val);
+void nxhost_framegen_set(int on, int mult, int target, int flow) { assert(0); }
+void nxhost_framegen_quality(int quality) { assert(0); }
+static void live_saver(int budget) {
+    available_mb = budget ? 1200 : 250;
+    if (budget) proc_status = "RssAnon: 4194304 kB\nVmSwap: 2097152 kB\n";
+    dm_gfx_ctl_env("DM_VK_RAM_SAVER", "0");
+    frame++;
+    vka_ctl_sub();
+    img_limit_update(frame, img_cfg());
+    assert(!img_cfg().saver);
+    dm_gfx_ctl_env("DM_VK_RAM_SAVER", "");
+    frame += 300;
+    vka_ctl_sub();
+    img_limit_update(frame, img_cfg());
+    assert(img_cfg().saver == 1);
+}
+
 // The default has to follow memory pressure without a settings refresh.
 // At 500 MiB the current state should persist in either direction.
 static void keep_windows(void) {
