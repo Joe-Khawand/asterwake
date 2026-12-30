@@ -258,6 +258,7 @@ public class Dialog {
     static class HomeScreen {
         File getNoBackupFilesDir() { return new File("."); }
         void runOnUiThread(Runnable r) { r.run(); }
+        java.util.function.BooleanSupplier heldForPlay(java.util.function.BooleanSupplier stopped) { return stopped; }
     }
     static class Uri {}
     static class Prefs { static SharedPreferences open(HomeScreen a, String name) { return new SharedPreferences(); } }

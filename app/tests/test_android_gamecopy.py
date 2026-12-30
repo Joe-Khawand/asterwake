@@ -28,6 +28,26 @@ class CopyRecovery(unittest.TestCase):
                 r = subprocess.run(cmd, capture_output=True, text=True)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_an_import_waits_for_a_game(self):
+        home = (SRC / 'HomeScreen.java').read_text()
+        held = home[home.index('java.util.function.BooleanSupplier heldForPlay('):].split('\n    }\n', 1)[0] + '\n    }\n'
+        source = 'public class Held {\n    static long now; static int plays; static boolean stop;\n' + held.replace('android.os.SystemClock', 'Clock') + '''
+    static class Clock { static long uptimeMillis() { return now; } static void sleep(long ms) { now += ms; } }
+    boolean gameRunning() { return plays > 0 && plays-- > 0; }
+    public static void main(String[] args) {
+        var held = new Held().heldForPlay(() -> stop || now > 60_000);
+        assert !held.getAsBoolean() && now == 0;
+        plays = 4; held.getAsBoolean(); assert now == 0;   // looked just now
+        now = 500; assert !held.getAsBoolean() && now == 2500 : now;   // held for as long as the game runs, then it goes on
+        now = 3000; plays = 1_000_000; assert held.getAsBoolean() && now <= 61_000;   // Stop ends the wait too
+    }
+}'''
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'Held.java').write_text(source)
+            for cmd in (['javac', '-d', d, Path(d) / 'Held.java'], ['java', '-ea', '-cp', d, 'Held']):
+                r = subprocess.run(cmd, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
 
 PROBE = r'''
 class PathUtil { static String treeToPath(Uri u) { return null; } }
