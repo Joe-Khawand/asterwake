@@ -3250,6 +3250,7 @@ void dm_gfx_pool_fileback(const void *mem, uint64_t size, int kind) {   // hle_n
     g_fb.reserved = 0;
     if (!r) {
         vkfb_tab_insert(&g_fb, lo, hi, (uint64_t)off);
+        vkfb_moved(&g_fb_notes, lo, hi, (uint64_t)off);
         vkfb_mark(&g_fb_pages, lo, hi, 1);
     }
     int nlog = 0; if (!r) { g_fbs.pools++; g_fbs.moved += copied; if (keep) g_fbs.kept += copied; atomic_store(&g_fb_n, g_fb.n); nlog = g_fbs.pools <= 8 || !(g_fbs.pools & 63); } else g_fbs.fails++;
@@ -3315,7 +3316,10 @@ static void fb_placed(uintptr_t lo, uintptr_t hi) {
     if (!atomic_load_explicit(&g_fb_n, memory_order_relaxed)) return;
     pthread_mutex_lock(&g_fbmu);
     vkfb_piece piece; int k = 0;
-    while (fb_take(lo, hi, 0, &piece) > 0) { k++; vkfb_note(&g_fb_notes, piece.lo, piece.hi); }
+    while (fb_take(lo, hi, 0, &piece) > 0) {
+        k++;
+        vkfb_placed(&g_fb_notes, piece.lo, piece.hi, piece.off);
+    }
     atomic_store(&g_fb_n, g_fb.n);
     pthread_mutex_unlock(&g_fbmu);
     if (k) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOGQ(mem, "file-backed pools: placement %#lx-%#lx took %d file-backed piece%s (punched out of the file)", (unsigned long)lo, (unsigned long)hi, k, k == 1 ? "" : "s"); }
@@ -3327,6 +3331,8 @@ static void fb_gone(uintptr_t lo, uintptr_t hi, int back) {
     int k = 0, failed = 0, lostn = 0, unmapped = 0;
     if (back) pthread_mutex_lock(&g_pl);
     pthread_mutex_lock(&g_fbmu);
+    // A release, even of an already placed prefix, ends this pool's lifetime.
+    if (lo < g_fb_notes.end && hi > g_fb_notes.start) g_fb_notes.end = 0;
     uintptr_t cursor = lo;
     vkfb_piece piece;
     while (cursor < hi) {

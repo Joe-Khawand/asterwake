@@ -182,15 +182,33 @@ static inline int vkfb_to_anon(int fd, uint64_t off, uintptr_t lo, size_t n, con
     }
     return vkfb_move_pool(t, lo, n, fd, off, 0, lost_map);
 }
-// Bytes the file holds on disk (its allocated blocks); -1 unknown
 // Pools whose file-backed pages a placement took: moved to the file for nothing. A pool made again at the same place and size is left alone (vka_mem.c dm_gfx_pool_fileback).
 // EVERSPACE 2 makes and frees the same 2 MiB pools every few seconds: 1.3 GiB written to flash in nine minutes, and nearly every long frame (2026-12-25)
 // ponytail: a lossy direct-mapped table (a collision drops the older note: that pool is moved once more)
 enum { VKFB_NOTES = 1024 };
-typedef struct { uintptr_t lo[VKFB_NOTES], hi[VKFB_NOTES]; } vkfb_notes;
+typedef struct {
+    uintptr_t lo[VKFB_NOTES], hi[VKFB_NOTES];
+    uintptr_t start, next, end;
+    uint64_t next_off;
+} vkfb_notes;
 static inline unsigned vkfb_note_at(uintptr_t lo, uintptr_t hi) { return (unsigned)((((uint64_t)lo ^ (uint64_t)(hi - lo) << 20) * 0x9E3779B97F4A7C15ull) >> 54); }
 static inline void vkfb_note(vkfb_notes *t, uintptr_t lo, uintptr_t hi) { unsigned k = vkfb_note_at(lo, hi); t->lo[k] = lo; t->hi[k] = hi; }
+// The most recent move may go straight to the GPU in pieces. Count only a complete
+// prefix of that same move. File offsets never repeat, even when addresses do.
+static inline void vkfb_moved(vkfb_notes *t, uintptr_t lo, uintptr_t hi, uint64_t off) {
+    t->start = t->next = lo;
+    t->end = hi;
+    t->next_off = off;
+}
+static inline void vkfb_placed(vkfb_notes *t, uintptr_t lo, uintptr_t hi, uint64_t off) {
+    vkfb_note(t, lo, hi);
+    if (lo != t->next || off != t->next_off || hi > t->end) return;
+    t->next = hi;
+    t->next_off += hi - lo;
+    if (hi == t->end && lo != t->start) vkfb_note(t, t->start, hi);
+}
 static inline int vkfb_noted(const vkfb_notes *t, uintptr_t lo, uintptr_t hi) { unsigned k = vkfb_note_at(lo, hi); return hi && t->lo[k] == lo && t->hi[k] == hi; }
+// Bytes the file holds on disk (its allocated blocks); -1 unknown
 static inline int64_t vkfb_disk(int fd) { struct stat s; return fstat(fd, &s) ? -1 : (int64_t)s.st_blocks * 512; }
 // The pieces still mapped from the file, sorted by lo and disjoint.
 typedef struct { uintptr_t lo, hi; uint64_t off; } vkfb_piece;

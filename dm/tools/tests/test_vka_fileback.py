@@ -464,7 +464,49 @@ int main(void) {
     assert(!g_fb.n && punched == 24 && !g_fbmu);
     for (int i = 0; i < 24; i++) assert(vkfb_noted(&g_fb_notes, lo+i*VKFB_PG, lo+(i+1)*VKFB_PG));   // each is left alone from now on
     assert(!vkfb_noted(&g_fb_notes, lo, lo + 2 * VKFB_PG));
+
+    // A single move can feed successive placements. A release in between
+    // must not count as a placement, even if a new pool reuses the address.
+    deny_malloc = table_fail = fail_move = fail_anon = fail_file = lookup_error = 0;
+    uintptr_t mid = lo + VKFB_PG, hi = lo + sizeof arena;
+    g_fb_notes = (vkfb_notes){0};
+    run();
+    assert(g_fb.n == 1);
+    fb_placed(lo, mid);
+    assert(!vkfb_noted(&g_fb_notes, lo, hi));
+    fb_gone(mid, hi, 0);
+    run();
+    fb_placed(mid, hi);
+    fb_gone(lo, mid, 0);
+    assert(!g_fb.n && !vkfb_noted(&g_fb_notes, lo, hi));
+    run();
+    fb_placed(lo, mid);
+    fb_gone(lo, mid, 0);
+    fb_placed(mid, hi);
+    assert(!g_fb.n && !vkfb_noted(&g_fb_notes, lo, hi));
+    run();
+    fb_placed(lo, mid);
+    assert(!vkfb_noted(&g_fb_notes, lo, hi));
+    fb_placed(mid, hi);
+    assert(!g_fb.n && vkfb_noted(&g_fb_notes, lo, hi));
+    assert(!g_pl && !g_fbmu && !temp && !held);
     free(g_fb.p);
+
+    // Repeated area load. The 16, 32 and 123.6 MiB pieces must all belong
+    // to this move. A hole or a different file extent must keep it eligible.
+    const uintptr_t base = 0x509fc5f000, size = 0xab9e000;
+    const uint64_t off = 0x100000000ull;
+    g_fb_notes = (vkfb_notes){0};
+    vkfb_moved(&g_fb_notes, base, base + size, off);
+    vkfb_placed(&g_fb_notes, base, base+0x1000000, off);
+    vkfb_placed(&g_fb_notes, base+0x3000000, base+size, off+0x3000000);
+    assert(!vkfb_noted(&g_fb_notes, base, base+size));
+    vkfb_placed(&g_fb_notes, base+0x1000000, base+0x3000000, off+0x1000000);
+    vkfb_placed(&g_fb_notes, base+0x3000000, base+size, off+0x4000000);
+    assert(!vkfb_noted(&g_fb_notes, base, base+size));
+    vkfb_placed(&g_fb_notes, base+0x3000000, base+size, off+0x3000000);
+    assert(vkfb_noted(&g_fb_notes, base, base+size));
+    assert(!vkfb_noted(&g_fb_notes, base, base+size-VKFB_PG));
 }
 """
         with tempfile.TemporaryDirectory() as tmp:
