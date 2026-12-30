@@ -46,7 +46,7 @@ final class ReportLog {
             "(?i)\\b(?:user(?:[ _-]?name)?|nick(?:name)?|account|serial(?:[ _-]?number)?|ssid|android_id)\\s*[\"']?\\s*[:=].*");
     // Paths can contain whitespace. Do not try to guess which part of an absolute path is public.
     private static final Pattern PATH = Pattern.compile(
-            "(?i)(?:\\b(?:content|file|https?)(?:://|%3a)|\\b(?:primary:|fd:\\d+/)|[a-z]:[\\\\/]|\\\\\\\\|%(?:25)*(?:2f|5c)|"
+            "(?i)(?:\\b(?:content|file|https?)(?:://|%3a)|\\b(?:primary:|fd:\\d+/|[a-z][\\w.-]{0,31}:/)|[a-z]:[\\\\/]|\\\\\\\\|%(?:25)*(?:2f|5c)|"
             + "/(?:storage|mnt|sdcard\\d*|extsdcard|data|Users|home|private|var|media|Android|storage_emulated)(?:[/\\\\]|$)).*");
     // Retain a known OS error after the path, never arbitrary trailing text (file names can contain spaces).
     private static final Pattern OS_ERROR = Pattern.compile(
@@ -72,6 +72,14 @@ final class ReportLog {
     static boolean override(String line) { return line.startsWith("[env.txt]"); }
 
     static String maskPath(String s) {
+        // hle_fs prints the mounted path first. Return fixed categories only, never file bytes or a substitute path.
+        if (s.startsWith("[dm] [RED] fs ") || s.startsWith("[RED] fs ")) {
+            String prefix = s.startsWith("[dm] ") ? "[dm] [RED] fs [path]: " : "[RED] fs [path]: ";
+            if (s.contains(" is not a zstd stream (begins ")) return prefix + "invalid zstd stream";
+            if (s.contains(" is marked damaged in its image (it failed a hash check")) return prefix + "failed image hash check";
+            if (s.contains(": cannot decompress it from ")) return prefix + "decompression failed";
+            if (s.contains(" is a known damaged file: served as ")) return prefix + "substitute for damaged file";
+        }
         Matcher path = PATH.matcher(s);
         if (!path.find()) return s;
         Matcher reason = OS_ERROR.matcher(path.group());

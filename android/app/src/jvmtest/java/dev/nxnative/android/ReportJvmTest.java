@@ -60,6 +60,19 @@ public final class ReportJvmTest {
         }
         check(f.clean("12:34:56 write /storage/ABCD-1234/My Game: No space left on device").equals(
                 "12:34:56 write [path]: No space left on device"), "storage cause lost");
+        String fs = "[dm] [RED] fs content:/Private Game/folder/item";
+        String hidden = "[dm] [RED] fs [path]";
+        check(f.clean(fs + " is not a zstd stream (begins 00 00 00 00; damaged): served as Private File (romfs_substitute)")
+                .equals(hidden + ": invalid zstd stream"), "keep the format failure without paths or bytes");
+        check(f.clean(fs + " is marked damaged in its image (it failed a hash check when the image was made); its bytes may be wrong")
+                .equals(hidden + ": failed image hash check"), "damage marker lost");
+        check(f.clean(fs + ": cannot decompress it from Private File: detail").equals(hidden + ": decompression failed"),
+                "keep only the decompression category");
+        check(f.clean("[RED] fs Private Name is a known damaged file: served as Another Name (romfs_substitute)")
+                .equals("[RED] fs [path]: substitute for damaged file"), "substitute path exposed");
+        check(f.clean(fs + " trailing text").equals(hidden) && f.clean("open addOn2:/Private File").equals("open [path]"),
+                "unknown mount suffix exposed");
+        check(f.clean(fs + ": cannot decompress it from token=abc").equals("[sensitive line removed]"), "private lines take priority");
         String driver = "[vk] driver: test, conformance 1.3.7 patch 2, host ";
         check(f.clean(driver + address).equals(driver + "[address]"), "driver version and host address");
         check(f.clean("VK_ERROR_DEVICE_LOST\nMax FPS\n[dm] bt: main+0x8109d0\n" + TITLE).equals(
