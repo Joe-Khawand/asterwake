@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# A game's dump folder (its files already extracted, made from your own console) → the layout build_ipa_from_nsp.py builds from. build_ipa_from_nsp.py calls this for its
-# dump folder, and goes on with its other steps; run on its own, this script does only this step.
+# A game's dump folder (its files already extracted, made from your own console) → the layout a pack is made from. pack_android.py uses its functions; run on its own, it writes
+# the build folder below.
 # The dump folder holds the console's packages, one folder for each content meta record (the console's layout; scripts/dump_layout.py puts a dump in it):
 #   base/program/<index>/{exefs,romfs,control,meta}/   the application (exefs: main, main.npdm, sdk, rtld, subsdk*); each content at its program index
 #   updates/<version>/program/<index>/...               its updates (patches); <version> is the title version in decimal, 458752 = 0x70000
@@ -13,7 +13,7 @@
 # (Donkey Kong Bananza 458752 drops 42 base files, among them the Product.100 tables its Product.200 ones replace).
 # Writes, under the build folder (<dump folder>/<title ID>_build unless --work-dir names another):
 #   extract/v<version>/ExeFS/   the newest version's code modules (APFS clones, or copies on another volume)
-#   extract/v<version>/RomFS.img   its RomFS as one image (dm/tools/romfs_image.py: the host's DM_ROMFS, the IPA's romfs.img)
+#   extract/v<version>/RomFS.img   its RomFS as one image (dm/tools/romfs_image.py: the host's DM_ROMFS)
 #   aoc/<index>.img   each DLC's RomFS (index = DLC title ID − base title ID − 0x1000), the host's DM_AOC_DIR
 # A dump in the console's layout has its control data (control/ with control.nacp and the icons; the launcher shows them, Nacp.java), which is not packed here.
 # A NUP file (one file holding base, updates and add-ons, android/NUP.md) stands for such a folder: its base, update/<version> and addon/<title ID> packages are
