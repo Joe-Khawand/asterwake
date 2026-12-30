@@ -144,7 +144,12 @@ static int vka_importing, g_pw_load_n = 10, g_pw_target = 10, g_pw_threads, g_pr
 static int saved, closed, full, checks, fail_save;
 static void vka_fp_host(const char *s) {} static int vka_init(void) { return 1; } static void pc_open(void) {}
 static void vka_pck_drop_other(int path) { closed++; }
-static void pass_progress(const char *s, unsigned done, unsigned total, unsigned skipped) { if (done == total) full++; }
+static unsigned made_on_disk;
+static void pass_progress(const char *s, unsigned done, unsigned total, unsigned skipped) {
+    assert(skipped <= done && done <= total);
+    made_on_disk = done - skipped;
+    if (done == total) full++;
+}
 static int vka_pso_checkpoint(void) { saved++; return !fail_save; }
 static uint64_t now_ns(void) { return 1; }
 ''' + section(pso, 'static _Atomic int g_prep;\n', '// Compute pipelines during the boot hold') + r'''
@@ -155,6 +160,7 @@ static int limit(void *p) { assert(checks < 3); return ((int *)p)[checks++]; }
 static int run(int first, int last) {
     int limits[] = {first, 1, last};
     g_pw_threads = g_prep_low = saved = full = closed = checks = 0;
+    made_on_disk = 0;
     return nxhost_vk_prepare_logged(limit, limits);
 }
 int main(void) {
@@ -167,12 +173,17 @@ int main(void) {
     assert(gate_cap() == vkpg_cap_default(0));   // the game and the boot hold keep their own limits
     g_pw_made = g_pw_checked = 2;
     assert(run(2, 0) == 1 && !closed && !full && saved);
+    assert(made_on_disk == 2);   // below the first one-second UI sample
+    g_pw_checked = 4;
     assert(run(2, -1) == 1 && !closed && !full && saved);
+    assert(made_on_disk == 2);   // checking two more keys without building does not advance the saved count
     fail_save = 1;
     assert(run(2, -1) == -3 && !closed && !full && saved);
     assert(run(2, 0) == -3 && !closed && !full && saved);
-    fail_save = 0;
     g_pw_checked = g_pw_target;
+    fail_save = 1;
+    assert(run(2, 2) == -3 && !closed && !full && saved);
+    fail_save = 0;
     assert(run(2, -1) == 0 && closed && full && saved);
     g_pw_load_n = 0;
     assert(run(-1, -1) == 0 && closed && full && !g_pw_threads);

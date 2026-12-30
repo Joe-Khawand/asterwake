@@ -3515,13 +3515,19 @@ __attribute__((visibility("default"))) int nxhost_vk_prepare_logged(int (*limit)
     pw_start(workers, 0);   // at most four, subject to the usual gate
     uint64_t noted = 0;
     for (uint64_t saved = now_ns(); pw_running(); usleep(100000)) {
-        if (now_ns() - noted > 1000000000ull) { noted = now_ns(); uint32_t at = atomic_load(&g_pw_checked); pass_progress("logged", at < g_pw_target ? at : g_pw_target, g_pw_target, 0); }
+        if (now_ns() - noted > 1000000000ull) {
+            noted = now_ns(); uint32_t at = atomic_load(&g_pw_checked);
+            if (at < g_pw_target) pass_progress("logged", at, g_pw_target, 0);   // close the record only after the checkpoint
+        }
         if (workers > 0 && (workers = limit(arg)) <= 0) atomic_store(&g_prep_low, 1);
         if (now_ns() - saved > 30000000000ull) { saved = now_ns(); vka_pso_checkpoint(); }   // (Play ends this process: what it made stays)
     }
     int saved = vka_pso_checkpoint();   // (the last worker counts itself done before its own save, and the caller ends the process)
-    if (workers <= 0 && !saved && atomic_load(&g_pw_made)) return -3;   // neither a heat nor a memory stop can resume unsaved work
-    int again = workers < 0 ? atomic_load(&g_pw_checked) < g_pw_target : atomic_load(&g_prep_low) && atomic_load(&g_pw_made);
+    uint32_t checked = atomic_load(&g_pw_checked), made = atomic_load(&g_pw_made);
+    if (made && !saved) return -3;
+    int again = workers < 0 ? checked < g_pw_target : atomic_load(&g_prep_low) && made;
+    // A short pass can stop between progress samples. Credit only keys built by this pass.
+    if (again && checked < g_pw_target) pass_progress("logged", checked, g_pw_target, checked > made ? checked - made : 0);
     if (!again) { pass_progress("logged", g_pw_target, g_pw_target, 0); vka_pck_drop_other(g_pc_path); }   // (what failed is made at the start, as before)
     return again;
 }
