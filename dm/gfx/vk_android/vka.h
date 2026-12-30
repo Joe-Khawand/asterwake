@@ -441,6 +441,7 @@ typedef struct vka_img {
     uint8_t half;            // w and h are half the texture's (vklr_half_map): a pass over it halves its viewports and scissors, copies leave it out
     VkImageCreateFlags cflags; uint32_t nvf; VkFormat vf[6];   // as created: flags and the view format list (none: nvf 0), for imageless framebuffers (DM_VK_CLASSIC_RP)
     int refs, inited, cpu_dirty;
+    uint8_t flush_pending;   // a flush that did not fit. Recheck GPU ownership at prepare.
     uint64_t block_source;    // RT serial with the same blocks; UINT64_MAX = ambiguous prior writers
     uint8_t block_writer;     // a compressed texture over the same storage reads this attachment's texels as blocks
     uint8_t block_wrote;      // a draw with colour writes, a clear or a copy wrote it (pass setup alone does not): a later compressed texture over it catches up from it

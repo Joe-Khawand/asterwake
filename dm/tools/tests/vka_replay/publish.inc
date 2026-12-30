@@ -188,7 +188,7 @@ static vka_img linear_view(uintptr_t id, uint8_t *mem, unsigned w) {
         .inited = 1, .track = 1, .from_mem = 1, .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
     };
 }
-static void refresh_views(int keep_sorted) {
+static void refresh_views(int keep_sorted, int no_index) {
     block_size = 4096;
     set_number("DM_VK_GW_SORT_KEEP", keep_sorted);
     allow_scratch = 1;
@@ -207,11 +207,14 @@ static void refresh_views(int keep_sorted) {
     live_add(&older);
     live_add(&current);
     live_add(&neighbor);
+    fail_room_allocation = no_index;
     done = 10;
     vka_tex_prepare(vka_rp_cb());
     assert(g_ngw == 1 && !loads[2] && writer.mip_pgen == 8);
     done = 11;
     vka_tex_prepare(vka_rp_cb());
+    if (no_index) assert(!g_bycap);
+    fail_room_allocation = 0;
     vka_tex_prepare(vka_rp_cb());
     assert(!g_ngw && loads[2] == 1 && !loads[3] && !loads[4]);
     assert(writer.mip_pgen == 8 && !loads[1]);

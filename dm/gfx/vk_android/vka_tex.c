@@ -13,6 +13,7 @@
 #include "../nvn/nvn_dirty.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1513,17 +1514,37 @@ static int img_by_mem(const void *a, const void *b) { uintptr_t x = (uintptr_t)(
 // The live images with storage by start address (g_by), kept while none joins or leaves (g_live_gen; an image's storage address never changes), and the furthest end among
 // each one and those before it (g_by_end), so a search for the images over a range stops as soon as none before can reach it. Caller holds g_tmu
 static vka_img **g_by; static uint64_t *g_by_end, g_by_gen = ~0ull; static int g_bycap, g_nby;
-static void by_room(void) {
-    if (g_bycap >= g_nlive) return;
-    g_bycap = g_nlive + 256; g_by = realloc(g_by, (size_t)g_bycap * sizeof *g_by); g_by_end = realloc(g_by_end, (size_t)g_bycap * sizeof *g_by_end); g_by_gen = ~0ull;
+static int by_room(void) {
+    if (g_bycap >= g_nlive) return 1;
+    int n = g_nlive + 256;
+    vka_img **v = realloc(g_by, (size_t)n * sizeof *v);
+    if (!v) return 0;
+    g_by = v;
+    uint64_t *end = realloc(g_by_end, (size_t)n * sizeof *end);
+    if (!end) return 0;
+    g_by_end = end; g_bycap = n; g_by_gen = ~0ull;
+    return 1;
 }
-static void by_sorted(void) {
-    by_room(); if (g_by_gen == g_live_gen) return;
+static int by_sorted(void) {
+    if (!by_room()) return 0;
+    if (g_by_gen == g_live_gen) return 1;
     g_nby = 0; for (int j = 0; j < g_nlive; j++) if (g_live[j]->mem) g_by[g_nby++] = g_live[j];
     qsort(g_by, (size_t)g_nby, sizeof *g_by, img_by_mem); g_by_gen = g_live_gen;
     uint64_t end = 0; for (int j = 0; j < g_nby; j++) { uint64_t e = (uint64_t)(uintptr_t)g_by[j]->mem + g_by[j]->L.size; if (e > end) end = e; g_by_end[j] = end; }
+    return 1;
 }
 static int by_before(uint64_t hi) { int lo = 0, h = g_nby; while (lo < h) { int m = (lo + h) / 2; if ((uint64_t)(uintptr_t)g_by[m]->mem < hi) lo = m + 1; else h = m; } return lo; }   // how many start before hi
+// If the address index could not grow, check the same half-open range on the live list.
+static vka_img *by_next(int sorted, int *j, uint64_t lo, uint64_t hi) {
+    while (*j > 0) {
+        int i = --*j;
+        if (sorted && g_by_end[i] <= lo) break;
+        vka_img *im = sorted ? g_by[i] : g_live[i];
+        uint64_t a = (uint64_t)(uintptr_t)im->mem;
+        if (a && a < hi && a + im->L.size > lo) return im;
+    }
+    return NULL;
+}
 static void gw_grow(void) { if (g_ngw == g_gwcap) { g_gwcap = g_gwcap ? 2 * g_gwcap : 256; g_gw = realloc(g_gw, (size_t)g_gwcap * sizeof *g_gw); } }
 extern uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical);
 static void gml_entry(void *arg, int k) {
@@ -4077,7 +4098,7 @@ static void img_overwritten_out(uint64_t cur) {
         uint64_t *e = realloc(wend, (size_t)n * sizeof *e); if (!e) return; wend = e; wcap = n;
     }
     int nw = 0, nc = 0, from = 0; prune_ent c[MOST]; uint64_t done = vka_done();
-    by_sorted();   // (sorted again only after an image came or went)
+    if (!by_sorted()) return;   // this optional pruning pass can wait
     for (int i = 0; i < g_nby; i++) { vka_img *im = g_by[i]; if (im->gpu_owned && !im->rs && im->mode != ST_SPARSE && !im->par && !im->nkids) w[nw++] = im; }
     for (int i = 0; i < nw; i++) { uint64_t e = (uint64_t)(uintptr_t)w[i]->mem + w[i]->L.size; wend[i] = i && wend[i - 1] > e ? wend[i - 1] : e; }
     for (int i = 0; i < nw && nc < MOST; i++) {
@@ -4692,15 +4713,17 @@ void vka_tex_gw_apply(VkCommandBuffer cb) {
     if (!g_gw_due) return;
     g_gw_due = 0;
     nvn_pool_use(1); pthread_mutex_lock(&g_tmu);
-    by_sorted();
+    int sorted = by_sorted();
     static uint64_t applied;   // (the writes up to it had their turn)
     int up = 0; uint64_t fr = vka_frame();
     for (int i = g_ngw - 1; i >= 0 && !g_gw[i].fence && g_gw[i].seq > applied; i--) {
         const gw_t w = g_gw[i];
         if (w.kind != GW_COPY && w.kind != GW_FILL) continue;
-        for (int j = by_before(w.hi) - 1; j >= 0 && g_by_end[j] > w.lo; j--) {
-            vka_img *im = g_by[j]; uint64_t a = (uint64_t)(uintptr_t)im->mem, b = a + im->L.size, seen;
-            if (b <= w.lo || im->gw_seen >= w.seq || !im->inited || im->par || im->vpool || im->is_video || im->samples > 1 || im->f.kind >= 3 || img_pool_dead(im) || (!im->from_mem && !im->gpu_owned)) continue;
+        int j = sorted ? by_before(w.hi) : g_nlive;
+        vka_img *im;
+        while ((im = by_next(sorted, &j, w.lo, w.hi))) {
+            uint64_t a = (uint64_t)(uintptr_t)im->mem, b = a + im->L.size, seen;
+            if (im->gw_seen >= w.seq || !im->inited || im->par || im->vpool || im->is_video || im->samples > 1 || im->f.kind >= 3 || img_pool_dead(im) || (!im->from_mem && !im->gpu_owned)) continue;
             if (im->gpu_owned && (im->mip_pgen || img_wb_kind(im) || im->drawn_seq > w.seq || w.lo > a || w.hi < b || (im->wr_run >= 2 && im->wr_frame + 2 >= fr) ||
                                   (w.kind == GW_COPY && gpu_drawn_over((const uint8_t *)(uintptr_t)w.src, w.hi - w.lo, im)))) continue;
             uint8_t *c = gw_content(im->mem, im->L.size, &seen);
@@ -5477,50 +5500,118 @@ void mtl_pkg_stats(uint64_t *uploads, uint64_t *reuploads) {
     if (reuploads) *reuploads = g_reup + atomic_load_explicit(&g_row_reups, memory_order_relaxed);
 }
 // The CPU wrote the texture's storage: uploaded at its first use, or again at the next submission unless the GPU has written it since (then the GPU's content wins)
-static uint64_t *g_redo; static int g_nredo, g_redocap;
+// cpu_dirty is authoritative. The serials save a live-image scan for ordinary submissions.
+enum { REDO_MAX = 4096 };
+static uint64_t g_redo[REDO_MAX];
+static int g_nredo;
 static void redo_add_locked(vka_img *im) {   // (g_tmu held) its guest storage holds a write the next prepare must read again
     if (im && im->par) im = im->par;   // (a level child's storage is its parent's: the parent is uploaded)
     if (!im || im->gpu_owned || im->cpu_dirty) return;
     im->cpu_dirty = 1;
-    if (g_nredo == g_redocap) { g_redocap = g_redocap ? g_redocap * 2 : 64; g_redo = realloc(g_redo, (size_t)g_redocap * sizeof *g_redo); }
-    g_redo[g_nredo++] = im->serial;
+    if (g_nredo < REDO_MAX) g_redo[g_nredo++] = im->serial;
 }
 // A range the game flushed (nvnMemoryPoolFlushMappedRange) is what the CPU publishes. An image over it whose content the GPU never made, first used as a shader image or before
 // the game filled it, is uploaded again and follows its storage from then on; a texture not made yet needs nothing here (nvn_flushed at its first use). An image the GPU wrote, or one
 // whose storage the GPU drew over through another texture, keeps its content, and a later such draw ends the following (follow_ends). Asked when the submission is prepared, not
 // at the flush: the draws before it are recorded by then. DM_VK_FLUSH_FOLLOW=0 turns it off. This is the profile key tex_flush_upload for every game
 typedef struct { uint64_t lo, hi; } flush_range;
-static flush_range *g_flr; static int g_nflr, g_flrcap; static pthread_mutex_t g_flr_mu = PTHREAD_MUTEX_INITIALIZER; static uint64_t g_flush_followed;
+enum { FLUSH_BASE = 4096 };
+static flush_range g_flr_buf[2][FLUSH_BASE], *g_flr = g_flr_buf[0];
+static int g_nflr, g_flrcap = FLUSH_BASE, g_flr_oom, g_flush_pending;
+static pthread_mutex_t g_flr_mu = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t g_flush_followed;
+static int flush_cmp(const void *a, const void *b) {
+    uint64_t x = ((const flush_range *)a)->lo, y = ((const flush_range *)b)->lo;
+    return (x > y) - (x < y);
+}
+// A load may publish the same buffers thousands of times without submitting. Before growing,
+// keep the exact union. An image covering a gap must not start following CPU storage.
+static int flush_room_locked(void) {
+    if (g_nflr < g_flrcap) return 1;
+    if (g_nflr) {
+        qsort(g_flr, g_nflr, sizeof *g_flr, flush_cmp);
+        int n = 1;
+        for (int i = 1; i < g_nflr; i++) {
+            flush_range *last = &g_flr[n - 1];
+            if (g_flr[i].lo > last->hi) g_flr[n++] = g_flr[i];
+            else if (g_flr[i].hi > last->hi) last->hi = g_flr[i].hi;
+        }
+        g_nflr = n;
+        if (n <= g_flrcap / 2) return 1;
+    }
+    if (g_flrcap > INT_MAX / 2) return 0;
+    int cap = g_flrcap * 2;
+    flush_range *v = realloc(g_flrcap == FLUSH_BASE ? NULL : g_flr, (size_t)cap * sizeof *v);
+    if (!v) return g_nflr < g_flrcap;
+    if (g_flrcap == FLUSH_BASE) memcpy(v, g_flr, (size_t)g_nflr * sizeof *v);
+    g_flr = v; g_flrcap = cap;
+    return 1;
+}
 void vka_tex_flushed(const void *p, uint64_t n) {   // on the game's thread
     uint64_t lo = (uint64_t)(uintptr_t)p, hi = lo + n;
     if (!p || !n || !VKA_ENV("DM_VK_FLUSH_FOLLOW", 1)) return;
     pthread_mutex_lock(&g_flr_mu);
-    flush_range *l = g_nflr ? &g_flr[g_nflr - 1] : NULL;
-    if (l && lo <= l->hi && hi >= l->lo) { if (lo < l->lo) l->lo = lo; if (hi > l->hi) l->hi = hi; }   // (pieces flushed one after the other)
-    else {
-        if (g_nflr == g_flrcap) { g_flrcap = g_flrcap ? g_flrcap * 2 : 256; g_flr = realloc(g_flr, (size_t)g_flrcap * sizeof *g_flr); }
-        g_flr[g_nflr++] = (flush_range){lo, hi};
+    // Fast path for several buffers filled in turn.
+    for (int i = g_nflr - 1; i >= 0 && i >= g_nflr - 4; i--) {
+        flush_range *l = &g_flr[i];
+        if (lo > l->hi || hi < l->lo) continue;
+        if (lo < l->lo) l->lo = lo;
+        if (hi > l->hi) l->hi = hi;
+        pthread_mutex_unlock(&g_flr_mu);
+        return;
     }
+    if (!g_flr_oom && flush_room_locked()) {
+        g_flr[g_nflr++] = (flush_range){lo, hi};
+        pthread_mutex_unlock(&g_flr_mu);
+        return;
+    }
+    g_flr_oom = 1;
     pthread_mutex_unlock(&g_flr_mu);
+    // No room even after merging. Remember exactly the live images this write touched.
+    // Release the queue first: prepare holds g_tmu when taking it. Never guess from
+    // earlier submissions, and leave ownership decisions until the draws are recorded.
+    pthread_mutex_lock(&g_tmu);
+    int j = g_nlive;
+    vka_img *im;
+    while ((im = by_next(0, &j, lo, hi))) im->flush_pending = g_flush_pending = 1;
+    pthread_mutex_unlock(&g_tmu);
 }
 static int flush_takes(vka_img *im) {   // caller holds g_tmu
     if (im->track || im->gpu_owned || im->cpu_dirty || im->par || im->vpool || im->wt || im->is_video || !im->inited || im->samples > 1 || im->f.kind >= 3) return 0;
     if (im->d.flags & (NVN_TEXTURE_FLAGS_COMPRESSIBLE | NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) return 0;
     return !img_pool_dead(im) && !gpu_drawn_over(im->mem, im->L.size, im) && nvn_dirty_span(im->mem, im->L.size);
 }
+static void flush_follow_locked(vka_img *im) {
+    if (!flush_takes(im)) return;
+    im->follow = 1; redo_add_locked(im);
+    if (g_flush_followed++ < 8) VLOGQ(tex, "texture serial %llu %ux%u format %#x flags %#x: the game flushed its storage after its first use: uploaded again, and followed (DM_VK_FLUSH_FOLLOW)",
+                                      (unsigned long long)im->serial, im->w, im->h, im->d.format, im->d.flags);
+}
 static void flush_drain_locked(void) {
-    static flush_range *mine; static int cap;
+    static int index;
     pthread_mutex_lock(&g_flr_mu);
-    int n = g_nflr; flush_range *v = g_flr; int c = g_flrcap; g_flr = mine; g_flrcap = cap; mine = v; cap = c; g_nflr = 0;
+    int n = g_nflr, grown = g_flrcap > FLUSH_BASE;
+    flush_range *v = g_flr;
+    index ^= 1;
+    g_flr = g_flr_buf[index]; g_flrcap = FLUSH_BASE; g_nflr = g_flr_oom = 0;
     pthread_mutex_unlock(&g_flr_mu);
-    if (!n) return;
-    by_sorted();
-    for (int i = 0; i < n; i++) for (int j = by_before(v[i].hi) - 1; j >= 0 && g_by_end[j] > v[i].lo; j--) {
-        vka_img *im = g_by[j];
-        if ((uint64_t)(uintptr_t)im->mem + im->L.size <= v[i].lo || !flush_takes(im)) continue;
-        im->follow = 1; redo_add_locked(im);
-        if (g_flush_followed++ < 8) VLOGQ(tex, "texture serial %llu %ux%u format %#x flags %#x: the game flushed its storage after its first use: uploaded again, and followed (DM_VK_FLUSH_FOLLOW)",
-                                          (unsigned long long)im->serial, im->w, im->h, im->d.format, im->d.flags);
+    if (n) {
+        int sorted = by_sorted();
+        for (int i = 0; i < n; i++) {
+            int j = sorted ? by_before(v[i].hi) : g_nlive;
+            vka_img *im;
+            while ((im = by_next(sorted, &j, v[i].lo, v[i].hi))) flush_follow_locked(im);
+        }
+    }
+    if (grown) free(v);
+    if (g_flush_pending) {
+        g_flush_pending = 0;
+        for (int i = 0; i < g_nlive; i++) {
+            vka_img *im = g_live[i];
+            if (!im->flush_pending) continue;
+            im->flush_pending = 0;
+            flush_follow_locked(im);
+        }
     }
 }
 void mtl_tex_cpu_written(const tex_t *t) {
@@ -7785,8 +7876,10 @@ void vka_tex_prepare(VkCommandBuffer cb) {
     { static uint64_t pruned = ~0ull; if (pruned != vka_frame()) { pruned = vka_frame(); null_pend_prune(); } }   // (housekeeping: null_pend_note and null_pend_add check what they use)
     flush_drain_locked();
     int n_up = 0;
-    for (int i = 0; i < g_nredo; i++) {   // CPU writes to textures that already have an image (WriteTexels): from now on they follow their storage
-        smap_ent *e = map_get(g_redo[i]); vka_img *im = e ? e->im : NULL;
+    int scan_dirty = g_nredo == REDO_MAX;
+    for (int i = 0; i < (scan_dirty ? g_nlive : g_nredo); i++) {   // CPU writes to textures that already have an image (WriteTexels): from now on they follow their storage
+        if (scan_dirty && !g_live[i]->cpu_dirty) continue;
+        smap_ent *e = map_get(scan_dirty ? g_live[i]->serial : g_redo[i]); vka_img *im = e ? e->im : NULL;
         if (!im || !im->cpu_dirty) continue;
         im->cpu_dirty = 0;
         if (im->gpu_owned || img_pool_dead(im)) continue;
@@ -7880,8 +7973,10 @@ void vka_tex_prepare(VkCommandBuffer cb) {
         int keep = VKA_ENV("DM_VK_GW_SORT_KEEP", 1) != 0, diag = rc_on();
         #define GW_TAKES(im) (((im)->from_mem || (im)->watch > 0) && (!(im)->gpu_owned || (im)->mip_pgen || (im)->watch > 0) && (im)->mem && !(im)->vpool && !img_pool_dead(im))
         for (int i = 0; i < g_ngw && !any; i++) any = g_gw[i].fence && g_gw[i].fence <= done;
-        if (any) {
-            by_room(); by = g_by;
+        int linear = any && !by_room();
+        if (linear) { by = g_live; nby = g_nlive; }
+        else if (any) {
+            by = g_by;
             if (keep) {
                 by_sorted();
                 nby = g_nby; for (int j = 0; j < nby; j++) { if (j + 8 < nby) for (size_t o = 0; o < offsetof(vka_img, vpool) + 8; o += 64) __builtin_prefetch((const char *)by[j + 8] + o);   /* as in the scan below */
@@ -7896,10 +7991,12 @@ void vka_tex_prepare(VkCommandBuffer cb) {
             gw_t *w = &g_gw[i];
             if (!w->fence || w->fence > done) { g_gw[k++] = *w; continue; }
             if (diag) rc_writes(w->lo, w->hi, w->seq);
-            int lo = 0, hi = nby;   // the first image starting at or after the write's end
+            int lo = linear ? nby : 0, hi = nby;   // the first image starting at or after the write's end
             while (lo < hi) { int m = (lo + hi) / 2; if ((uint64_t)(uintptr_t)by[m]->mem < w->hi) lo = m + 1; else hi = m; }
-            for (int j = lo - 1; j >= 0 && (uint64_t)(uintptr_t)by[j]->mem + maxsz > w->lo && (!keep || g_by_end[j] > w->lo); j--) {   // (g_by_end: no image up to j reaches the write)
+            for (int j = lo - 1; j >= 0; j--) {
                 vka_img *im = by[j]; uint64_t a = (uint64_t)(uintptr_t)im->mem;
+                if (linear) { if (!a || a >= w->hi || (!keep && !GW_TAKES(im))) continue; }
+                else if (a + maxsz <= w->lo || (keep && g_by_end[j] <= w->lo)) break;
                 if (w->lo >= a + im->L.size || im->gw_seen >= w->seq) continue;
                 // Keep GPU ownership, but a newer buffer write now supplies any future byte copy.
                 if (im->gpu_owned) { im->mip_pgen = 0; if (im->watch > 0) im->watch = -1; continue; }   // (nor can the CPU's writes be told from the GPU's any more: drawn_watch)

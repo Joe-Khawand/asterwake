@@ -247,6 +247,20 @@ static void region_writes(void) {
     write_one(); im.pdead=1; vka_tex_prepare(vka_rp_cb()); im.pdead=0;
     write_one(); fail_scratch=1; vka_tex_prepare(vka_rp_cb()); fail_scratch=0;
     assert(copies==4 && renderer_errors==1 && !g_nredo && !im.cpu_dirty && im.refs==1 && !g_nreg_writes);
+    // Even if thousands of edited images disappear before prepare, the surviving edit
+    // still has to be examined. A later GPU producer keeps the image.
+    live_add(&im);
+    fail_room_allocation = 1;
+    for (int i = 0; i < 8192; i++) {
+        vka_img gone = {.serial = 100 + i};
+        redo_add_locked(&gone);
+    }
+    im.gpu_owned = 0; redo_add_locked(&im); im.gpu_owned = 1;
+    fail_room_allocation = 0;
+    assert(im.cpu_dirty && g_nredo <= 4096);
+    vka_tex_prepare(vka_rp_cb());
+    assert(!im.cpu_dirty && !g_nredo && copies == 4);
+    live_del(&im);
     fence=10;
     write_one(); expect_retire=&im; map_del(im.serial); unref_locked(&im);
     vka_tex_prepare(vka_rp_cb());

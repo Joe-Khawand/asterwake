@@ -66,9 +66,9 @@ static void *watch_copy(void *dest, const void *source, size_t n) {
 #define memcpy watch_copy
 #define open proc_open
 #define fopen proc_fopen
-static int fail_room_allocation;
+static int fail_room_allocation, fail_nth_growth;
 static void *grow(void *old, size_t n) {
-    if (fail_room_allocation) return NULL;
+    if (fail_room_allocation || (fail_nth_growth && !--fail_nth_growth)) return NULL;
     return realloc(old, n);
 }
 #define realloc grow
@@ -126,7 +126,8 @@ void vka_scratch_pressure(int pressed, uint64_t quiet_frame) {}
 uint64_t vka_fp_host(const char *who) { return 0; }
 void nvn_dirty_protect(const void *p, size_t len) { protections++; if (protect_race) generation++; }
 uint64_t dm_guest_unmapped(uintptr_t addr, size_t len) { return unmapped; }
-int nvn_flushed(const void *p, uint64_t size) { return flushed; }
+static const void *published_range;
+int nvn_flushed(const void *p, uint64_t size) { return flushed || (published_range && p == published_range); }
 static uint64_t finalized, placed = UINT64_MAX, guest_base;
 static int pool_checks, reads;
 static vka_img *reregister;
@@ -219,7 +220,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "bound_alias")) bound_alias();
     else if (!strcmp(argv[1], "publish_draw")) publish_draw();
     else if (!strcmp(argv[1], "mip_copy")) mip_copy();
-    else if (!strcmp(argv[1], "refresh_views")) refresh_views(atoi(argv[2]));
+    else if (!strcmp(argv[1], "refresh_views")) refresh_views(atoi(argv[2]), argc > 3);
     else if (!strcmp(argv[1], "soft_copy")) soft_copy();
     else if (!strcmp(argv[1], "soft_cpu")) soft_cpu();
     else if (!strcmp(argv[1], "region_writes")) region_writes();

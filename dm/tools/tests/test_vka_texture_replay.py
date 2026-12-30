@@ -1322,7 +1322,9 @@ static uint64_t vka_done(void) {
 #define vka_fence_last() 1
 #define vka_frame() 1
 #define vka_barrier(cb) ((void)0)
-#define by_sorted() ((void)0)
+#define by_sorted() 1
+#define g_live g_by
+#define g_nlive 1
 #define by_before(a) 1
 #define nvn_pool_use(x) ((void)0)
 #define pthread_mutex_lock(p) ((void)0)
@@ -1356,6 +1358,7 @@ static int upload(vka_img *im, const tex_t *t, VkCommandBuffer cb) {
         code += section("static uint8_t *gw_content(", "// A raw store's address")
         code += section("static uint64_t ft_hash(", "static inline void block_changed(")
         code += section("static int upload_tracked_sync(", "static int upload_fill(")
+        code += section("static vka_img *by_next(", "static void gw_grow(")
         code += section("void vka_tex_gw_apply(", "// ---------- Level children")
         code += section("void vka_tex_writeback(", "    // CPU copies bypass") + "}\n"
         run_fixture(code + r"""
@@ -1532,6 +1535,7 @@ int main(void) {
     def test_published_storage_refreshes_only_older_views_after_completion(self):
         for keep_sorted in ("0", "1"):
             run_texture("refresh_views", keep_sorted)
+            run_texture("refresh_views", keep_sorted, "no_index")
 
     def test_mip_copy_requires_matching_storage_and_no_newer_writes(self):
         run_texture("mip_copy")

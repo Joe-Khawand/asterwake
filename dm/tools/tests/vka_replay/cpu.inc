@@ -83,6 +83,28 @@ static int took(uint64_t off, uint64_t n) { g_nredo = 0; vka_tex_flushed(m + off
 static void flush_test(void) {
     vka_img c = {.mem = m + 0x3000, .L = {0x1000}}, big = {.mem = m, .L = {0x8000}}, b = {.mem = m + 0x2000, .L = {0x1000}}, a = {.mem = m + 0x1000, .L = {0x1000}};
     add(&c); add(&b); add(&a);
+    // Refusing the sorted address index must leave the same exact matches.
+    vka_tex_flushed(b.mem, 0x1000);
+    fail_room_allocation = 1;
+    flush_drain_locked();
+    assert(g_nredo == 1 && g_redo[0] == b.serial && !a.follow && !c.follow);
+    b.cpu_dirty = g_nredo = 0;
+    fail_room_allocation = 0;
+    // A previous flush over c is still in the pool history. If the queue cannot grow,
+    // only a is newly published. The subsequent GPU write to b must also win.
+    published_range = c.mem;
+    for (int i = 0x8000; i < 0xa000; i += 2) vka_tex_flushed(m + i, 1);
+    fail_room_allocation = 1;
+    vka_tex_flushed(a.mem, 16); assert(g_flr_oom);
+    vka_tex_flushed(b.mem, 16); b.gpu_owned = 1;
+    flush_drain_locked();
+    assert(g_nredo == 1 && g_redo[0] == a.serial && !b.cpu_dirty && !c.follow && !g_flr_oom);
+    b.gpu_owned = 0;
+    a.cpu_dirty = a.follow = g_nredo = fail_room_allocation = 0; published_range = NULL;
+    // Refuse the second half of the index. Do not publish partial capacity or lose the
+    // result of the first realloc. A later attempt can still build the index.
+    fail_nth_growth = 2;
+    assert(!by_sorted() && !g_bycap && g_by && !g_by_end);
     assert(took(0x2000, 0x1000) == 1 && g_redo[0] == b.serial && b.follow && !a.follow && !c.follow);   // the neighbours that only touch the range are left
     assert(took(0x2fff, 2) == 2 && took(0x9000, 16) == 0);
     add(&big); assert(took(0x7000, 16) == 1 && g_redo[0] == big.serial);   // it starts before all the others and still reaches the range
@@ -100,6 +122,35 @@ static void flush_test(void) {
     // Asked when the submission is prepared: a draw recorded after the flush counts
     g_nredo = 0; vka_tex_flushed(b.mem, 16); b.gpu_owned = 1; flush_drain_locked(); assert(!g_nredo); b.gpu_owned = 0;
     vka_tex_flushed(b.mem, 16); vka_tex_flushed(c.mem, 16); vka_tex_flushed(b.mem + 64, 16); flush_drain_locked(); assert(g_nredo == 2); b.cpu_dirty = c.cpu_dirty = g_nredo = 0;   // once per submission
+    // Two independently updated regions can alternate for a whole load without a submission.
+    // Keep the gap intact. A GPU write after either burst must still win.
+    for (int i = 0; i < 65536; i++) { vka_tex_flushed(a.mem, 16); vka_tex_flushed(c.mem, 16); }
+    assert(g_nflr == 2 && !g_nredo);
+    a.gpu_owned = 1; flush_drain_locked();
+    assert(g_nredo == 1 && g_redo[0] == c.serial && !b.cpu_dirty);
+    a.gpu_owned = c.cpu_dirty = g_nredo = 0;
+    // A copy source first made after a burst can start as ST_FILL. Its initial upload
+    // alone cannot follow later CPU edits. Do not lose its range during compaction.
+    vka_img late = {.mem = m + 0x5000, .L = {0x1000}, .mode = ST_FILL};
+    vka_tex_flushed(late.mem, 16);
+    for (int i = 0x8000; i < 0x10000; i += 2) vka_tex_flushed(m + i, 1);
+    add(&late); flush_drain_locked();
+    assert(g_nredo == 1 && late.cpu_dirty && late.follow && !a.cpu_dirty && !b.cpu_dirty && !c.cpu_dirty);
+    live_del(&late); g_nredo = 0;
+    // More disjoint flushes than fit in the small queue. Keep a and c pending, never b.
+    for (int pass = 0; pass < 2; pass++) {
+        vka_tex_flushed(a.mem, 16); vka_tex_flushed(c.mem, 16);
+        for (int i = 0x8000; i < 0x10000; i += 2) vka_tex_flushed(m + i, 1);
+        assert(!g_nredo && !a.cpu_dirty && !c.cpu_dirty);
+        a.gpu_owned = pass; flush_drain_locked();
+        assert(g_nredo == 2 - pass && !b.cpu_dirty && a.cpu_dirty == !pass && c.cpu_dirty);
+        a.gpu_owned = a.cpu_dirty = c.cpu_dirty = g_nredo = 0;
+        flush_drain_locked(); assert(!g_nredo);
+    }
+    // Interleaving more ranges than the fast path remembers must still stay compact.
+    for (int i = 0; i < 65536; i++) vka_tex_flushed(m + 0x8000 + (i % 128) * 2, 1);
+    assert(g_flrcap <= 4096 && !g_flr_oom);
+    flush_drain_locked(); assert(!g_nredo);
     // Pieces one after the other are one range; an image freed since is not looked at
     vka_tex_flushed(b.mem, 16); vka_tex_flushed(b.mem + 16, 16); assert(g_nflr == 1); vka_tex_flushed(c.mem + 64, 16); assert(g_nflr == 2);
     live_del(&b); flush_drain_locked(); assert(g_nredo == 1 && g_redo[0] == c.serial && !g_nflr);
